@@ -1288,7 +1288,7 @@ body.dark .ylab { color: #9aa4b8; }
 </script>
 <div id="app">
   <header>
-    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.37<span class="vdate"> · 28 Nov 20:45</span></span></h1>
+    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.38<span class="vdate"> · 28 Nov 20:57</span></span></h1>
     <div class="search"><input id="q" type="text" placeholder="Search a place, town, country or date…  ( / )" autocomplete="off"></div>
     <button data-go="" title="Overview">🏠<span class="lbl"> Overview</span></button>
     <button id="btnToday">Latest day</button>
@@ -4480,7 +4480,7 @@ window.MTDateQuery = (function () {
   function dot(p, opts = {}) {
     addTag(p, opts.tag || 0, opts.label, opts.own);
     const pl = S.data.places[p];
-    const m = L.circleMarker([pl.lat, pl.lng], { radius: opts.r || 5, color: '#fff', weight: 1, fillColor: opts.c || color.other, fillOpacity: 0.9 });
+    const m = L.circleMarker([pl.lat, pl.lng], { radius: opts.r || 5, color: opts.stroke || '#fff', weight: opts.w || 1, fillColor: opts.c || color.other, fillOpacity: opts.op || 0.9 });
     m.bindTooltip(esc(placeName(p)) + (opts.tip ? '<br>' + opts.tip : ''));
     m.on('click', () => go('place/' + p));
     return m.addTo(layer);
@@ -4900,7 +4900,7 @@ window.MTDateQuery = (function () {
     const agg = new Map();
     for (const v of vs) agg.set(v.p, (agg.get(v.p) || 0) + (v.e - v.s));
     const ll = [];
-    for (const [p, ms] of agg) { dot(p, { r: radiusFor(ms), c: c || color.other, tip: fmtDur(ms) }); const pl = S.data.places[p]; ll.push([pl.lat, pl.lng]); }
+    for (const [p, ms] of agg) { dot(p, c === 'hit' ? { r: Math.max(6, radiusFor(ms) + 1), c: '#e11d48', w: 2, op: 1, tip: fmtDur(ms) } : { r: radiusFor(ms), c: c || color.other, tip: fmtDur(ms) }); const pl = S.data.places[p]; ll.push([pl.lat, pl.lng]); }
     if (fitIt) fit(ll);
   }
 
@@ -5029,7 +5029,7 @@ window.MTDateQuery = (function () {
     h += `<h3>Places</h3>` + placesTable(vs, 30).html;
     h += `<h3>Days you were here</h3><div class="list">` + days.slice(0, 300).map((d) => rowHtml({ go: 'day/' + isoDay(d), t: fmtDayLong(d) })).join('') + `</div>` + (days.length > 300 ? `<div class="small muted">+ ${days.length - 300} earlier days</div>` : '') + `</div>`;
     side().innerHTML = h;
-    showVisitsOnMap(vs);
+    showVisitsOnMap(vs, true, 'hit');
     S.sel = null;
   }
 
@@ -5050,7 +5050,7 @@ window.MTDateQuery = (function () {
     side().innerHTML = h;
     clearMap();
     const ll = [];
-    for (const p of r.places.slice(0, 2000)) { dot(p, { r: radiusFor(S.A.stats[p].ms) }); const pl = S.data.places[p]; ll.push([pl.lat, pl.lng]); }
+    for (const p of r.places.slice(0, 2000)) { dot(p, { r: Math.max(6, radiusFor(S.A.stats[p].ms) + 1), c: '#e11d48', w: 2, op: 1 }); const pl = S.data.places[p]; ll.push([pl.lat, pl.lng]); }
     fit(ll);
     S.sel = null;
   }
