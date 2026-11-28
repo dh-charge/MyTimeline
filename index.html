@@ -1288,7 +1288,7 @@ body.dark .ylab { color: #9aa4b8; }
 </script>
 <div id="app">
   <header>
-    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.34<span class="vdate"> · 28 Nov 12:54</span></span></h1>
+    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.35<span class="vdate"> · 28 Nov 18:24</span></span></h1>
     <div class="search"><input id="q" type="text" placeholder="Search a place, town, country or date…  ( / )" autocomplete="off"></div>
     <button data-go="" title="Overview">🏠<span class="lbl"> Overview</span></button>
     <button id="btnToday">Latest day</button>
@@ -5442,7 +5442,7 @@ window.MTDateQuery = (function () {
             <li><b>Export your timeline on your phone.</b> In Google Maps, tap your profile picture → <b>Settings</b> → <b>Location &amp; privacy</b> (on iPhone: <b>Personal content</b>) → <b>Export Timeline data</b>. Save the <b>Timeline.json</b> and copy it to this computer.</li>
             <li><b>Open it here.</b> Drop it on the box below or click <b>Choose file…</b>. A big file takes up to a minute the first time.</li>
             <li><b>Choose a save file.</b> Click <b>💾 Save to file</b> in the top bar so your work is always kept on disk.</li>
-            <li><b>Optional extras</b> in <b>⚙ Settings</b>: add your photos folder, and a Google Maps API key for place names, photos and Google's map.</li>
+            <li><b>Optional:</b> in <b>⚙ Settings</b>, add your photos folder to see your pictures on the days and places they were taken.</li>
           </ol>
           <p class="small muted">Tips: scroll the mouse wheel over the timeline to zoom, click any bar to open that home, job or trip, press <b>/</b> to search, and use ← → to move between days. The <b>?</b> button explains the colours.</p>
           </div>
@@ -5459,7 +5459,7 @@ window.MTDateQuery = (function () {
             ${feat('📷', 'Your photos in context', 'Point it at a folder of photos (such as a Google Photos Takeout) and they appear on the days, trips and places they were taken.')}
             ${feat('📊', 'Stats and memories', 'Miles travelled, flights, countries by year, and an "on this day" look back at past years.')}
             ${feat('✏️', 'Fill in the gaps', 'Add homes, jobs, holidays and events from before your tracking started, rename places, and combine duplicates.')}
-            ${feat('🗺️', 'Maps that work offline', 'A built-in map works with no internet at all. Add a Google key if you want Google\'s map, satellite view and place details.')}
+            ${feat('🗺️', 'Maps that work offline', 'Google\'s map and satellite view when you\'re online, and a built-in map that works with no internet at all.')}
           </div>
         </section>
         <section class="split">
@@ -5468,7 +5468,7 @@ window.MTDateQuery = (function () {
             <ul>
               <li>Your timeline is read and stored <b>only on this computer</b>. Nothing is uploaded and there's no account.</li>
               <li>It works with <b>no internet</b>, using the built-in map and town names.</li>
-              <li>Google is <b>optional</b>. With your own API key it looks up names, details and photos for your places and shows Google's maps. Only place IDs and map areas are sent, never your timeline.</li>
+              <li>Google's map and place names only receive place IDs and the map areas you view, never your timeline.</li>
               <li>Your photos are read from your folder and never leave it.</li>
             </ul>
           </div>
