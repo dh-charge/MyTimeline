@@ -1288,7 +1288,7 @@ body.dark .ylab { color: #9aa4b8; }
 </script>
 <div id="app">
   <header>
-    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.36<span class="vdate"> · 28 Nov 19:11</span></span></h1>
+    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.37<span class="vdate"> · 28 Nov 20:45</span></span></h1>
     <div class="search"><input id="q" type="text" placeholder="Search a place, town, country or date…  ( / )" autocomplete="off"></div>
     <button data-go="" title="Overview">🏠<span class="lbl"> Overview</span></button>
     <button id="btnToday">Latest day</button>
@@ -3846,6 +3846,8 @@ window.MTDateQuery = (function () {
   if (DEMO) { settings.key = ''; settings.mapType = 'offline'; } // the sample places are made up, so there's nothing to look up
   // Google key: the one typed in Settings wins; otherwise the key built into this copy of the app.
   // settings.key reads the key in use; settings.ownKey is only what was typed (and is what gets saved).
+  // Google's place photos cost a request each (GetPhotoMediaRequest): switched off for now; place names and details stay
+  const PLACE_PHOTOS = false;
   const BUILTIN_KEY = 'AIzaSyAbCatZgL01dTBJvLHjGerhaIQtQbdnSpI';
   settings.ownKey = (settings.key || settings.ownKey || '').trim();
   delete settings.key;
@@ -4046,7 +4048,7 @@ window.MTDateQuery = (function () {
     },
     resumeNow() { LS.removeItem('mt.quotaUntil'); this.error = ''; this.autoName(); },
     queue: [], running: false, done: 0, total: 0, error: '',
-    fields: 'id,displayName,formattedAddress,primaryTypeDisplayName,googleMapsUri,websiteUri,rating,userRatingCount,photos,editorialSummary,businessStatus',
+    fields: 'id,displayName,formattedAddress,primaryTypeDisplayName,googleMapsUri,websiteUri,rating,userRatingCount,editorialSummary,businessStatus',
     async details(id, force) {
       if (!settings.key || !id) return null;
       if (!force && S.gc.has(id)) return S.gc.get(id);
@@ -4813,7 +4815,7 @@ window.MTDateQuery = (function () {
     if (!settings.key) return `<div class="gcard"><div class="muted small">Add a Google API key in Settings to see this place's name, details and photos.</div><a href="${mapsLink}" target="_blank" rel="noopener">Open in Google Maps ↗</a></div>`;
     if (!g) return `<div class="gcard" data-gload="${p}"><div class="muted small">Looking up on Google…</div></div>`;
     if (g.notFound) return `<div class="gcard"><div class="muted small">Google no longer has details for this place ID.</div><a href="${mapsLink}" target="_blank" rel="noopener">Open location in Google Maps ↗</a> · <button class="link" data-act="grefresh" data-p="${p}">retry</button></div>`;
-    const photos = (g.photos || []).slice(0, 6);
+    const photos = PLACE_PHOTOS ? (g.photos || []).slice(0, 6) : [];
     return `<div class="gcard">
       <div class="name">${esc(g.displayName ? g.displayName.text : '')}</div>
       <div class="small muted">${esc(g.primaryTypeDisplayName ? g.primaryTypeDisplayName.text : '')}${g.rating ? ` · ★ ${g.rating} (${g.userRatingCount || 0})` : ''}${g.businessStatus && g.businessStatus !== 'OPERATIONAL' ? ' · ' + esc(g.businessStatus.replace(/_/g, ' ').toLowerCase()) : ''}</div>
@@ -5350,7 +5352,7 @@ window.MTDateQuery = (function () {
         <div class="swatches" id="saccent">${ACCENTS.map(([c, n]) => `<button data-accent="${c}" title="${n}" class="${(settings.accent || '') === c ? 'on' : ''}" style="--sw:${c || '#2563eb'}"></button>`).join('')}<label class="swcustom" title="Pick any colour"><input type="color" id="saccentc" value="${settings.accent && !ACCENTS.some(([c]) => c === settings.accent) ? settings.accent : '#2563eb'}"> Custom</label></div>
         <div class="small muted" style="margin-top:4px">Changes show straight away and are remembered on this computer.</div></div>`}
       ${first ? '' : '<div class="small muted" style="margin:4px 0 2px;font-weight:600;text-transform:uppercase;letter-spacing:.04em">Google (optional)</div>'}
-      <div class="note">Your timeline stays on this computer. With a Google Maps Platform API key, MyTimeline looks up names, addresses and photos for your places and can show Google's map. Those requests send Google <b>place IDs</b> (and, for the map, the areas you view), not your timeline file. Results are saved locally so each place is looked up only once.</div>
+      <div class="note">Your timeline stays on this computer. With a Google Maps Platform API key, MyTimeline looks up names and addresses for your places and can show Google's map. Those requests send Google <b>place IDs</b> (and, for the map, the areas you view), not your timeline file. Results are saved locally so each place is looked up only once.</div>
       <div class="field"><label>Google Maps Platform API key</label><input type="password" id="skey" style="width:100%" value="${esc(settings.ownKey)}" placeholder="${BUILTIN_KEY ? 'Using the key built into this app (leave empty), or paste your own' : 'AIza…'}">
       <div class="small muted" style="margin-top:4px">Create one at console.cloud.google.com → APIs &amp; Services → Credentials, and enable <b>Places API (New)</b> and <b>Map Tiles API</b>. Google's monthly free allowance covers typical use; setting a quota cap on the key is a good idea.</div></div>
       <div class="field"><label><input type="checkbox" id="sauto" ${settings.autoName ? 'checked' : ''}> Name important places automatically</label><div class="small muted">Homes, workplaces, trip destinations and your <input type="number" id="stop" value="${settings.topN}" min="0" max="2000" style="width:70px;padding:2px 5px"> most visited places. <span id="spend"></span></div>${G.paused() ? `<div class="note" style="margin-top:6px">Google's daily lookup limit was reached, so naming is paused until it resets. If you've raised the limit in Google Cloud Console, <button class="link" data-act="resume">resume naming now</button>.</div>` : ''}</div>
