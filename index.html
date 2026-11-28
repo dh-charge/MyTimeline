@@ -1299,7 +1299,7 @@ body.dark .ylab { color: #9aa4b8; }
 </script>
 <div id="app">
   <header>
-    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.40<span class="vdate"> · 28 Nov 21:09</span></span></h1>
+    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.41<span class="vdate"> · 28 Nov 21:21</span></span></h1>
     <div class="search"><input id="q" type="text" placeholder="Search a place, town, country or date…  ( / )" autocomplete="off"></div>
     <button data-go="" title="Overview">🏠<span class="lbl"> Overview</span></button>
     <button id="btnToday">Latest day</button>
@@ -2492,7 +2492,7 @@ window.MTExtras = (C) => {
     const newest = C.LS.getItem('mt.psort') === 'desc';
     list = [...list].sort((a, b) => newest ? b.t - a.t : a.t - b.t);
     C.galleries[gid] = list;
-    return `<div class="pgal" data-gal="${gid}" data-title="${esc(title)}" data-limit="${limit}"><h3 class="phead">${title} <span class="muted small">· ${list.length}</span>${access ? '' : `<span class="pzoom"><button class="psort" data-act="psort" title="Change the order of the photos">${newest ? '↓ Newest first' : '↑ Oldest first'}</button><button data-act="pz" data-z="-1" title="Smaller photos, more per row">−</button><button data-act="pz" data-z="1" title="Bigger photos, fewer per row">+</button></span>`}</h3>${access || `<div class="pgrid">${list.slice(0, limit).map((x, i) => `<div class="pcell" data-gal="${gid}" data-i="${i}" title="${esc(x.path)}\n${whenText(x)}"><span class="pchk" title="Select. Then right-click (or press and hold on a phone) to move or hide"></span>${x.approx === 'year' || x.approx === 'month' ? `<span class="papprox">~${x.approx === 'year' ? new Date(x.t).getUTCFullYear() : MONTHS[new Date(x.t).getUTCMonth()][0].toUpperCase() + MONTHS[new Date(x.t).getUTCMonth()].slice(1) + ' ' + new Date(x.t).getUTCFullYear()}</span>` : ''}${x.kind === 'heic' ? '<span class="ptype">HEIC</span>' : thumbTag(x) + (x.kind === 'vid' ? '<span class="vplay">▶</span>' : '')}</div>`).join('')}</div>${list.length > limit ? `<button class="link small" data-act="gal-more" data-gal="${gid}" data-limit="${limit}">Show all ${list.length}</button>` : ''}`}</div>`;
+    return `<div class="pgal" data-gal="${gid}" data-title="${esc(title)}" data-limit="${limit}"><h3 class="phead">${title} <span class="muted small">· ${list.length}</span>${access ? '' : `<span class="pzoom"><button class="psort" data-act="psort" title="Change the order of the photos">${newest ? '↓ Newest first' : '↑ Oldest first'}</button><button data-act="pz" data-z="-1" title="Smaller photos, more per row">−</button><button data-act="pz" data-z="1" title="Bigger photos, fewer per row">+</button></span>`}</h3>${access || `<div class="pgrid">${list.slice(0, limit).map((x, i) => `<div class="pcell" data-gal="${gid}" data-i="${i}" data-path="${esc(x.path)}" title="${esc(x.path)}\n${whenText(x)}"><span class="pchk" title="Select. Then right-click (or press and hold on a phone) to move or hide"></span>${x.approx === 'year' || x.approx === 'month' ? `<span class="papprox">~${x.approx === 'year' ? new Date(x.t).getUTCFullYear() : MONTHS[new Date(x.t).getUTCMonth()][0].toUpperCase() + MONTHS[new Date(x.t).getUTCMonth()].slice(1) + ' ' + new Date(x.t).getUTCFullYear()}</span>` : ''}${x.kind === 'heic' ? '<span class="ptype">HEIC</span>' : thumbTag(x) + (x.kind === 'vid' ? '<span class="vplay">▶</span>' : '')}</div>`).join('')}</div>${list.length > limit ? `<button class="link small" data-act="gal-more" data-gal="${gid}" data-limit="${limit}">Show all ${list.length}</button>` : ''}`}</div>`;
   }
   // A still from a video, made once per video and kept for the session (a small JPEG).
   const vthumbs = new Map();
@@ -3269,6 +3269,8 @@ window.MTManual = function (C) {
     }
     return out;
   }
+  const dismissedDays = () => { if (dismissedDays.k !== dismissed.length) { dismissedDays.k = dismissed.length; dismissedDays.r = dismissed.map((k) => k.split('-').map(Number)).filter((r) => r.length === 2 && isFinite(r[0]) && isFinite(r[1])); } return dismissedDays.r; };
+  const inDismissed = (d) => dismissedDays().some(([a, b]) => d >= a && d <= b);
   function suggestions() {
     if (S.suggest) return S.suggest;
     const items = C.X().P.items;
@@ -3277,8 +3279,10 @@ window.MTManual = function (C) {
     for (const x of items) {
       if (x.hidden || x.approx === 'year' || x.approx === 'month') continue; // only a rough date from a folder name: can't place a trip by it
       const d = Math.floor(x.t / DAY);
-      // skip days with location history, or already covered by a holiday/event (homes and jobs span everyday life)
-      if (dc.get(d) || covering(d).some((e) => e.kind === 'holiday' || e.kind === 'event')) continue;
+      // skip days with location history, days already covered by a holiday/event (homes and jobs span everyday life),
+      // and days inside a suggestion already added or dismissed: photo dates can shift a little between re-reads
+      // (a new folder, duplicates hidden), so matching only the exact same dates brought old suggestions back
+      if (dc.get(d) || covering(d).some((e) => e.kind === 'holiday' || e.kind === 'event') || inDismissed(d)) continue;
       let r = days.get(d);
       if (!r) days.set(d, (r = { d, photos: [] }));
       r.photos.push(x);
@@ -5713,17 +5717,25 @@ window.MTDateQuery = (function () {
   }
 
   // ---------------- events ----------------
+  let pAnchor = null, pAnchorPath = ''; // the photo a shift-click selects from
   document.addEventListener('click', async (e) => {
     const cell = e.target.closest('.pcell');
     if (cell && longPressed) { longPressed = false; return; } // the press-and-hold menu is open
     if (cell && (e.target.closest('.pchk') || e.ctrlKey || e.metaKey || e.shiftKey || cell.closest('.pgal.has-sel'))) {
-      const g = cell.closest('.pgal'), cells = e.shiftKey && g.anchor ? [...g.querySelectorAll('.pcell')] : [], i = cells.indexOf(cell), a0 = cells.indexOf(g.anchor);
-      // Shift-click: everything between the last photo clicked and this one takes the state of that first photo
-      if (e.shiftKey && a0 >= 0 && a0 !== i) { const on = g.anchor.classList.contains('sel'); for (let k = Math.min(a0, i); k <= Math.max(a0, i); k++) cells[k].classList.toggle('sel', on); }
+      // Shift-click: everything between the last photo clicked and this one takes the state of that first photo.
+      // The first photo is remembered by its file, so it still works after the grid redraws (thumbnails, Show all)
+      // and across the day-by-day galleries on a trip or dates page.
+      const g = cell.closest('.pgal');
+      const all = e.shiftKey ? [...(cell.closest('#side') || document).querySelectorAll('.pcell')] : [];
+      const anchor = e.shiftKey && pAnchor ? (pAnchor.isConnected ? pAnchor : all.find((c) => c.dataset.path && c.dataset.path === pAnchorPath)) : null;
+      const i = all.indexOf(cell), a0 = anchor ? all.indexOf(anchor) : -1;
+      const touched = new Set([g]);
+      if (e.shiftKey && a0 >= 0 && a0 !== i) { const on = anchor.classList.contains('sel'); for (let k = Math.min(a0, i); k <= Math.max(a0, i); k++) { all[k].classList.toggle('sel', on); touched.add(all[k].closest('.pgal')); } }
       else cell.classList.toggle('sel');
-      if (!e.shiftKey || a0 < 0) g.anchor = cell;
+      if (!e.shiftKey || a0 < 0) { pAnchor = cell; pAnchorPath = cell.dataset.path || ''; }
       if (e.shiftKey && window.getSelection) window.getSelection().empty();
-      g.allSel = false; pselCount(g); return;
+      for (const t of touched) if (t) { t.allSel = false; pselCount(t); }
+      return;
     }
     if (cell) { X.openLightbox(galleries[cell.dataset.gal], +cell.dataset.i); return; }
     const t = e.target.closest('[data-go],[data-act],[data-cat],img[data-big]');
