@@ -1288,7 +1288,7 @@ body.dark .ylab { color: #9aa4b8; }
 </script>
 <div id="app">
   <header>
-    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.35<span class="vdate"> · 28 Nov 18:24</span></span></h1>
+    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.36<span class="vdate"> · 28 Nov 19:11</span></span></h1>
     <div class="search"><input id="q" type="text" placeholder="Search a place, town, country or date…  ( / )" autocomplete="off"></div>
     <button data-go="" title="Overview">🏠<span class="lbl"> Overview</span></button>
     <button id="btnToday">Latest day</button>
@@ -4289,6 +4289,7 @@ window.MTDateQuery = (function () {
   function googleWhy(msg) {
     const m = String(msg || '');
     const cc = 'In <b>Google Cloud Console</b> (the project the key belongs to) go to <b>APIs &amp; Services → Credentials</b> and click the key.';
+    if (/quota|RESOURCE_EXHAUSTED|HTTP 429/i.test(m)) return `Google's daily limit for this key has been used up. It resets at midnight Pacific time (8 am UK). The limit is shared by everyone using the key, and can be raised in Google Cloud Console → <b>APIs &amp; Services</b> → the API → <b>Quotas</b>.`;
     if (/referer|referrer/i.test(m)) return `The key is limited to certain <b>websites</b>. MyTimeline runs from a file on your computer, so it has no website address and Google refuses it. ${cc} Under <b>Application restrictions</b> choose <b>None</b> and Save (keep the API restrictions below so the key can only be used for maps and places).`;
     if (/IP address|ip address restrictions|client ip/i.test(m)) return `The key is limited to certain <b>IP addresses</b>, and this internet connection isn't one of them. ${cc} Under <b>Application restrictions</b> choose <b>None</b>, or add this connection's IP address.`;
     if (/android|ios app|bundle/i.test(m)) return `The key is limited to an Android or iPhone app, so a browser can't use it. ${cc} Under <b>Application restrictions</b> choose <b>None</b>.`;
@@ -4300,6 +4301,70 @@ window.MTDateQuery = (function () {
     return 'Open <b>⚙ Settings → Test Google connection</b> for a step-by-step check.';
   }
   const tileHelp = (msg) => `<b>Google map couldn't load, so the built-in map is shown instead.</b> ${googleWhy(msg)}<div class="small muted" style="margin-top:4px">Google said, when ${esc(msg)}</div>`;
+  // ---- Google map tiles: kept on this computer once loaded, so panning back, zooming and replays reuse them ----
+  // Stored in their own IndexedDB database for as long as Google's Cache-Control header allows (a day if it gives none),
+  // keyed by map style and tile position (not the session), with the least recently used thrown out past ~6,000 tiles.
+  const TileCache = (() => {
+    let dbp = null, puts = 0;
+    const open = () => dbp || (dbp = new Promise((res) => {
+      try {
+        const q = indexedDB.open('mytimeline-tiles', 1);
+        q.onupgradeneeded = () => { const st = q.result.createObjectStore('t'); st.createIndex('used', 'used'); };
+        q.onsuccess = () => res(q.result); q.onerror = () => res(null); q.onblocked = () => res(null);
+      } catch { res(null); }
+    }));
+    const tx = async (mode, fn) => { const db = await open(); if (!db) return null; return new Promise((res) => { try { const t = db.transaction('t', mode); const r = fn(t.objectStore('t')); t.oncomplete = () => res(r && r.result); t.onerror = () => res(null); t.onabort = () => res(null); } catch { res(null); } }); };
+    const stat = { hit: 0, miss: 0 };
+    async function prune() {
+      const db = await open(); if (!db) return;
+      const n = await tx('readonly', (st) => st.count());
+      if (!(n > 6000)) return;
+      let drop = n - 5000;
+      await tx('readwrite', (st) => { st.index('used').openCursor().onsuccess = (e) => { const c = e.target.result; if (c && drop-- > 0) { c.delete(); c.continue(); } }; });
+    }
+    return {
+      stat,
+      async get(k) { const r = await tx('readonly', (st) => st.get(k)); if (r && r.exp > Date.now()) { stat.hit++; if (Date.now() - r.used > 3600000) { r.used = Date.now(); tx('readwrite', (st) => st.put(r, k)); } return r.blob; } stat.miss++; return null; },
+      put(k, blob, exp) { tx('readwrite', (st) => st.put({ blob, exp, used: Date.now() }, k)); if (++puts % 200 === 0) prune(); },
+      count: () => tx('readonly', (st) => st.count()),
+      clear: () => new Promise((res) => { dbp = null; const q = indexedDB.deleteDatabase('mytimeline-tiles'); q.onsuccess = q.onerror = q.onblocked = () => res(); }),
+    };
+  })();
+  const CachedTiles = L.TileLayer.extend({
+    createTile(coords, done) {
+      const img = document.createElement('img');
+      img.alt = ''; img.setAttribute('role', 'presentation');
+      const k = this.options.ck + '/' + coords.z + '/' + coords.x + '/' + coords.y;
+      const url = this.getTileUrl(coords);
+      (async () => {
+        let blob = await TileCache.get(k);
+        if (!blob) {
+          if (tilesPausedUntil() > Date.now()) throw Object.assign(new Error('daily limit reached'), { status: 429 });
+          const r = await fetch(url);
+          if (!r.ok) { const j = await r.json().catch(() => null); throw Object.assign(new Error((j && j.error && j.error.message) || 'tile failed to load'), { status: r.status }); }
+          blob = await r.blob();
+          const cc = r.headers.get('Cache-Control') || '';
+          if (!/no-store/i.test(cc)) { const m = /max-age=(\d+)/i.exec(cc); TileCache.put(k, blob, Date.now() + (m ? Math.min(+m[1] * 1000, 30 * DAY) : DAY)); }
+        }
+        const u = URL.createObjectURL(blob);
+        img.onload = () => { URL.revokeObjectURL(u); done(null, img); };
+        img.onerror = () => { URL.revokeObjectURL(u); done(new Error('bad tile image'), img); };
+        img.src = u;
+      })().catch((e) => done(e, img));
+      return img;
+    },
+  });
+  // Google's daily tile limit: stop asking until it resets (midnight Pacific time) and say so plainly
+  const tilesPausedUntil = () => +LS.getItem('mt.tilesQuotaUntil') || 0;
+  const quotaMsg = () => `<b>Google's map has reached its daily limit</b>, so the built-in map is shown. Map tiles you've already seen still come from this computer. Google's map comes back at about ${new Date(tilesPausedUntil()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. <button class="link" data-tilesretry>Try now</button><div class="small muted" style="margin-top:4px">The limit is shared by everyone using the same key. It can be raised in Google Cloud Console → APIs &amp; Services → Map Tiles API → Quotas.</div>`;
+  function tilesQuotaHit(msg) {
+    if (tilesPausedUntil() < Date.now()) LS.setItem('mt.tilesQuotaUntil', nextPacificMidnight());
+    console.warn('Google map tiles: daily limit', msg || '');
+    if (baseG) { map.removeLayer(baseG); baseG = null; }
+    map.getPane('base').style.display = ''; map.getPane('baselabels').style.display = '';
+    showMapMsg(quotaMsg()); markOffline();
+  }
+  document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('[data-tilesretry]')) { LS.removeItem('mt.tilesQuotaUntil'); setBase(); } });
   // Google failed: the built-in map stays on screen, so show that button as the one in use (the choice is kept for next time)
   function markOffline() { mapCtl.getContainer().querySelectorAll('button[data-mt]').forEach((b) => b.classList.toggle('on', b.dataset.mt === 'offline')); }
   async function setBase() {
@@ -4310,6 +4375,7 @@ window.MTDateQuery = (function () {
     showMapMsg('');
     map.getPane('base').style.display = ''; map.getPane('baselabels').style.display = '';
     if (type === 'offline') return;
+    if (tilesPausedUntil() > Date.now()) { showMapMsg(quotaMsg()); markOffline(); return; }
     const want = type;
     let s;
     try { s = await G.tileSession(type); }
@@ -4317,17 +4383,14 @@ window.MTDateQuery = (function () {
     if (settings.mapType !== want) return; // user switched meanwhile
     let errors = 0, loaded = false;
     const retried = setBase.retried || (setBase.retried = new Set());
-    baseG = L.tileLayer(`https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session=${s}&key=${encodeURIComponent(settings.key)}`, { maxZoom: type === 'roadmap' ? 21 : 20, attribution: 'Map data ©Google', crossOrigin: false });
+    baseG = new CachedTiles(`https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session=${s}&key=${encodeURIComponent(settings.key)}`, { maxZoom: type === 'roadmap' ? 21 : 20, attribution: 'Map data ©Google', ck: type, updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 4 });
     baseG.on('tileload', () => { if (!loaded) { loaded = true; map.getPane('base').style.display = 'none'; map.getPane('baselabels').style.display = 'none'; } });
-    baseG.on('tileerror', async () => {
+    baseG.on('tileerror', async (ev) => {
+      const err = ev.error || {};
+      if (err.status === 429 || /quota|RESOURCE_EXHAUSTED/i.test(err.message || '')) return tilesQuotaHit(err.message);
       if (loaded || ++errors < 3) return;
       if (!retried.has(type)) { retried.add(type); LS.removeItem('mt.tiles.' + type); return setBase(); } // session may have expired
-      // find out why: ask Google for one tile and show its message
-      try {
-        const r = await fetch(`https://tile.googleapis.com/v1/2dtiles/0/0/0?session=${s}&key=${encodeURIComponent(settings.key)}`);
-        const j = r.ok ? null : await r.json().catch(() => null);
-        showMapMsg(tileHelp(`loading map tiles: ${(j && j.error && j.error.message) || 'tiles failed to load'} (HTTP ${r.status})`));
-      } catch { showMapMsg(tileHelp('tiles failed to load')); }
+      showMapMsg(tileHelp(`loading map tiles: ${err.message || 'tiles failed to load'}${err.status ? ` (HTTP ${err.status})` : ''}`));
       if (baseG) { map.removeLayer(baseG); baseG = null; }
       map.getPane('base').style.display = ''; map.getPane('baselabels').style.display = ''; markOffline();
     });
@@ -5395,7 +5458,7 @@ window.MTDateQuery = (function () {
     clearTimeout(SaveFile.timer); SaveFile.ready = false; SaveFile.handle = null;
     await DB.req('kv', 'readwrite', (st) => st.clear());
     await DB.req('gplaces', 'readwrite', (st) => st.clear());
-    try { indexedDB.deleteDatabase('mytimeline-thumbs'); } catch {}
+    try { indexedDB.deleteDatabase('mytimeline-thumbs'); indexedDB.deleteDatabase('mytimeline-tiles'); } catch {}
   }
   function confirmInline(btn, msg) {
     if (btn.dataset.armed) return true;
