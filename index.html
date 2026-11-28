@@ -1256,6 +1256,11 @@ body.dark .ylab { color: #9aa4b8; }
 .photobusy[hidden] { display: none; }
 @keyframes pbpulse { 50% { opacity: .7; } }
 @media (max-width: 700px) { .photobusy { font-size: 11px; padding: 2px 7px; } }
+
+/* ✕ Clear on the map */
+.mapclear { background: var(--panel, #fff); color: var(--ink, #111); border: 2px solid rgba(0,0,0,.2); border-radius: 6px; padding: 4px 9px; font: 600 12.5px system-ui, sans-serif; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+.mapclear:hover { background: color-mix(in srgb, var(--accent) 12%, var(--panel, #fff)); }
+.mapclear[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -1294,7 +1299,7 @@ body.dark .ylab { color: #9aa4b8; }
 </script>
 <div id="app">
   <header>
-    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.39<span class="vdate"> · 28 Nov 21:00</span></span></h1>
+    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.40<span class="vdate"> · 28 Nov 21:09</span></span></h1>
     <div class="search"><input id="q" type="text" placeholder="Search a place, town, country or date…  ( / )" autocomplete="off"></div>
     <button data-go="" title="Overview">🏠<span class="lbl"> Overview</span></button>
     <button id="btnToday">Latest day</button>
@@ -2060,9 +2065,38 @@ window.MTExtras = (C) => {
       if (f) { if (x.src !== 'manual') { x.was = x.t; x.wasSrc = x.src; } x.t = f; x.src = 'manual'; }
       else if (x.src === 'manual') { x.t = x.was ?? x.t; x.src = x.wasSrc || 'file'; delete x.was; delete x.wasSrc; }
       if (P.hide[x.path]) x.hidden = true; else delete x.hidden;
+      delete x.dup;
     }
     P.items.sort((a, b) => a.t - b.t);
+    markDups();
     P.byPath = new Map(P.items.map((x) => [x.path, x]));
+  }
+  // Duplicates: the same photo more than once (Takeout puts a copy in every album, "IMG_1(1).jpg", "-edited" copies,
+  // a HEIC beside its JPG). Same kind, same moment to the second, and the same name once copy marks are taken off,
+  // or the same file size. One of each set stays (a JPG over a HEIC, then an edited copy, then the bigger file);
+  // the rest are hidden like photos you hid, unless Settings → Photos says to show them. Nothing is deleted.
+  const baseName = (p) => p.split('/').pop().toLowerCase().replace(/\.[a-z0-9]+$/, '').replace(/(\(\d+\)|~\d+|[ _-]copy( \d+)?| - copy( \(\d+\))?|[-_ ]edited|[-_ ]edit|[-_ ]bearbeitet|[-_ ]modifié|\.mp)+$/g, '').trim();
+  function markDups() {
+    P.dupCount = 0;
+    const groups = new Map();
+    for (const x of P.items) {
+      if (x.approx || x.hidden) continue; // folder-name dates are shared by whole folders: no telling copies apart
+      const sec = Math.round(x.t / 1000), kind = x.kind === 'vid' ? 'v' : 'i';
+      for (const k of [kind + sec + '|n|' + baseName(x.path), x.sz ? kind + sec + '|s|' + x.sz : null]) {
+        if (!k) continue;
+        const g = groups.get(k); if (g) g.push(x); else groups.set(k, [x]);
+      }
+    }
+    const score = (x) => (x.kind === 'heic' ? 0 : 4) + (/edit|bearbeitet|modifi/i.test(x.path) ? 2 : 0) + (x.g ? 1 : 0);
+    const seen = new Set();
+    for (const g of groups.values()) {
+      const live = g.filter((x) => !x.dup && !seen.has(x));
+      if (live.length < 2) continue;
+      live.sort((a, b) => score(b) - score(a) || (b.sz || 0) - (a.sz || 0) || a.path.length - b.path.length);
+      const keep = live[0];
+      if (!keep.g) { const withG = live.find((x) => x.g); if (withG) keep.g = withG.g; } // keep the location if only a copy had it
+      for (const x of live.slice(1)) { x.dup = keep.path; seen.add(x); P.dupCount++; if (!C.settings.showDups) x.hidden = true; }
+    }
   }
   async function saveFix() {
     applyFix();
@@ -2349,6 +2383,7 @@ window.MTExtras = (C) => {
       const it = { path: e.path, t, g: g ? [Math.round(g[0] * 1e5) / 1e5, Math.round(g[1] * 1e5) / 1e5] : null, src, kind };
       if (approx) it.approx = approx;
       if (fdir) it.fdir = fdir;
+      if (file && file.size) it.sz = file.size;
       items.push(it);
     }
     items.sort((a, b) => a.t - b.t);
@@ -2659,6 +2694,7 @@ window.MTExtras = (C) => {
       <div class="small muted">Pick a folder of photos, such as an unzipped Google Takeout export of Google Photos. They're matched to your days, trips and places by the date and location in each photo (Takeout's .json files or the photo's own data). Photos are read from the folder and never uploaded.</div>
       ${P.stale ? `<div class="note small" style="margin-top:6px">Photo dates now come from when each photo or video was taken (its own data, Takeout info, file name, or a date or year in its folder name) rather than when it was saved. ${P.access === 'ask' ? 'Allow access to the folder to update them automatically, or' : ''} choose <b>Re-scan</b> to update your ${n.toLocaleString()} photos.</div>` : ''}
       ${Object.keys(P.hide).length ? `<div class="small" style="margin-top:6px">${Object.keys(P.hide).length.toLocaleString()} photo${Object.keys(P.hide).length === 1 ? ' is' : 's are'} hidden. <button class="link" data-act="photo-unhide">Show them again</button></div>` : ''}
+      ${P.dupCount ? `<div class="small" style="margin-top:6px" id="pdups">${C.settings.showDups ? `${P.dupCount.toLocaleString()} duplicate cop${P.dupCount === 1 ? 'y is' : 'ies are'} showing (the same photo saved more than once). <button class="link" data-act="photo-dups">Hide duplicates</button>` : `${P.dupCount.toLocaleString()} duplicate cop${P.dupCount === 1 ? 'y' : 'ies'} hidden (the same photo saved more than once, such as Takeout album copies). Nothing is deleted. <button class="link" data-act="photo-dups">Show them</button>`}</div>` : ''}
       <div style="margin-top:6px">${n ? `<b>${n.toLocaleString()}</b> photos indexed from “${esc(P.name)}”. ` : ''}<button data-act="photo-folder">${n ? 'Re-scan / choose another folder' : 'Choose photo folder…'}</button>${n ? ' <button data-act="photo-forget">Remove</button>' : ''} <span id="photoprog" class="small muted"></span></div></div>`;
   }
 
@@ -2994,7 +3030,7 @@ window.MTExtras = (C) => {
     return { data };
   }
 
-  return { videoThumb, buildPack, redate, nameTime, videoTime, findExif, exportPack, importPack, statsFor, statsKpis, viewStats, onThisDayHtml, loadPhotos, chooseFolder, finishIndex, indexEntries, reconnect, photosInDay, photosBetween, photosAtPlace, galleryHtml, whenText, folderDate, movePhotos, undoMove, resetPhoto, hidePhotos, unhideAll, hydratePhotos, openLightbox, photoMarkers, photoSettingsHtml, revokeAll, replay, stopReplay, exportBackup, importBackup, P, readExif, findSidecar, sidecarIndex };
+  return { applyFix, dupCount: () => P.dupCount || 0, videoThumb, buildPack, redate, nameTime, videoTime, findExif, exportPack, importPack, statsFor, statsKpis, viewStats, onThisDayHtml, loadPhotos, chooseFolder, finishIndex, indexEntries, reconnect, photosInDay, photosBetween, photosAtPlace, galleryHtml, whenText, folderDate, movePhotos, undoMove, resetPhoto, hidePhotos, unhideAll, hydratePhotos, openLightbox, photoMarkers, photoSettingsHtml, revokeAll, replay, stopReplay, exportBackup, importBackup, P, readExif, findSidecar, sidecarIndex };
 };
 </script>
 <script>// Manual entries: homes, jobs, holidays and events you add yourself (for times before tracking, or gaps).
@@ -4298,6 +4334,9 @@ window.MTDateQuery = (function () {
     // phones: one tap to make the map bigger or give the list more room
     const Size = L.Control.extend({ onAdd() { const b = L.DomUtil.create('button', 'mapsize'); b.id = 'mapsize'; b.title = 'Make the map bigger or smaller'; b.textContent = '⤢ Bigger map'; L.DomEvent.disableClickPropagation(b); b.onclick = () => { const on = document.body.classList.toggle('mapbig'); b.textContent = on ? '⤡ Smaller map' : '⤢ Bigger map'; setTimeout(() => map.invalidateSize(), 60); }; return b; } });
     new Size({ position: 'bottomright' }).addTo(map);
+    // Clear: back to the overview, but the map stays exactly where it is
+    const Clear = L.Control.extend({ onAdd() { const b = L.DomUtil.create('button', 'mapclear'); b.id = 'mapclear'; b.title = 'Clear what\'s shown (search, day, trip, place) and keep the map where it is'; b.textContent = '✕ Clear'; L.DomEvent.disableClickPropagation(b); b.onclick = clearKeepMap; return b; } });
+    new Clear({ position: 'topleft' }).addTo(map);
     const Msg = L.Control.extend({ onAdd() { const d = L.DomUtil.create('div', 'mapmsg hidden'); L.DomEvent.disableClickPropagation(d); return d; } });
     mapMsg = new Msg({ position: 'bottomleft' }).addTo(map);
   }
@@ -4870,6 +4909,12 @@ window.MTDateQuery = (function () {
     });
   }
 
+  function clearKeepMap() {
+    S.keepCam = { c: map.getCenter(), z: map.getZoom() };
+    X.stopReplay();
+    const lb = document.getElementById('lightbox'); if (lb) lb.remove();
+    if (location.hash === '#/' || location.hash === '' || location.hash === '#') render(); else go('');
+  }
   function viewOverview() {
     const A = S.A, D = S.data;
     const countries = new Set(S.info.map((i) => i.cc).filter(Boolean));
@@ -5284,6 +5329,8 @@ window.MTDateQuery = (function () {
     else if (kind === 'suggest') M.viewSuggest();
     else if (kind === 'saved') Sv.view(arg);
     else viewOverview();
+    if (S.keepCam) { map.stop(); map.setView(S.keepCam.c, S.keepCam.z, { animate: false }); S.keepCam = null; }
+    const cb = document.getElementById('mapclear'); if (cb) cb.hidden = !kind;
     side().scrollTop = 0;
     X.hydratePhotos(side());
     setTimeout(() => { map.invalidateSize({ pan: false }); placeSizer(); }, 0);
@@ -5426,6 +5473,7 @@ window.MTDateQuery = (function () {
       if (a === 'sv-import') { Sv.pick((r) => { $('#svmsg', m).innerHTML = Sv.summary(r); setBase(); Sv.draw(); if (location.hash.startsWith('#/saved') || !location.hash || location.hash === '#/') render(); }, (msg) => { $('#svmsg', m).textContent = msg; }); return; }
       if (a === 'sv-open') { m.remove(); go('saved'); return; }
       if (a === 'sv-clear') { if (!confirmInline(e.target, 'Click again to remove all imported saved places')) return; await Sv.setAll([]); m.remove(); setBase(); render(); return; }
+      if (a === 'photo-dups') { settings.showDups = !settings.showDups; saveSettings(); X.applyFix(); S.suggest = null; m.remove(); openSettings(false); render(); drawStrip(); return; }
       if (a === 'photo-unhide') { await X.unhideAll(); e.target.parentElement.textContent = 'All photos are showing again.'; render(); return; }
       if (a === 'photo-forget') { await DB.del('kv', 'photos'); await DB.del('kv', 'photoDir'); await X.loadPhotos(); m.remove(); render(); }
       if (a === 'gtest') {
