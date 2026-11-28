@@ -1250,6 +1250,12 @@ body.dark .ylab { color: #9aa4b8; }
 #lightbox .lbexif span.muted { display: inline; text-transform: none; font-size: 12px; letter-spacing: 0; }
 #lightbox .lbinner { max-height: 100vh; overflow-y: auto; padding: 8px 0; box-sizing: border-box; }
 #apptitle { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* photos being read: shown in the top bar until done */
+.photobusy { font-size: 12px; color: #fff; background: #db2777; border-radius: 999px; padding: 3px 10px; white-space: nowrap; font-variant-numeric: tabular-nums; animation: pbpulse 1.6s ease-in-out infinite; }
+.photobusy[hidden] { display: none; }
+@keyframes pbpulse { 50% { opacity: .7; } }
+@media (max-width: 700px) { .photobusy { font-size: 11px; padding: 2px 7px; } }
 </style>
 </head>
 <body>
@@ -1288,7 +1294,7 @@ body.dark .ylab { color: #9aa4b8; }
 </script>
 <div id="app">
   <header>
-    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.38<span class="vdate"> · 28 Nov 20:57</span></span></h1>
+    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.39<span class="vdate"> · 28 Nov 21:00</span></span></h1>
     <div class="search"><input id="q" type="text" placeholder="Search a place, town, country or date…  ( / )" autocomplete="off"></div>
     <button data-go="" title="Overview">🏠<span class="lbl"> Overview</span></button>
     <button id="btnToday">Latest day</button>
@@ -1298,6 +1304,7 @@ body.dark .ylab { color: #9aa4b8; }
     <button id="btnSuggest" hidden data-go="suggest" title="Trips and homes your photos show, for dates with no location history">📷<span class="lbl"> Suggestions</span></button>
     <button id="btnOpen" title="Open Timeline.json or a MyTimeline save file (.mtl)">📂<span class="lbl"> Open</span></button>
     <button id="savestat" class="savestat" hidden></button>
+    <span id="photobusy" class="photobusy" hidden title="Reading your photos: carries on with Settings closed"></span>
     <span id="gstatus"></span>
     <button id="btnTheme">🌙</button>
     <button id="btnLegend" title="What the colours mean">?</button>
@@ -2348,7 +2355,18 @@ window.MTExtras = (C) => {
     return { items, fromTakeout, fromExif, fromFile, fromVideo, fromName, fromFolder };
   }
 
+  // Reading photos shows in the top bar too, so it's clear it carries on with Settings closed
+  function busy(t) {
+    const el = document.getElementById('photobusy');
+    if (!el) return;
+    el.hidden = !t;
+    el.textContent = t ? '📷 ' + t : '';
+  }
+  const withBusy = (progress = () => {}) => (t) => { try { progress(t); } catch {} busy(t); };
   async function chooseFolder(progress) {
+    try { return await chooseFolder0(withBusy(progress)); } finally { busy(''); }
+  }
+  async function chooseFolder0(progress) {
     let entries, name, handle = null;
     if (window.showDirectoryPicker) {
       handle = await window.showDirectoryPicker({ id: 'mytimeline-photos', mode: 'read' });
@@ -2372,7 +2390,8 @@ window.MTExtras = (C) => {
     return finishIndex(entries, name, handle, progress);
   }
   async function finishIndex(entries, name, handle, progress) {
-    const r = await indexEntries(entries, progress);
+    let r;
+    try { r = await indexEntries(entries, withBusy(progress)); } finally { busy(''); }
     P.items = r.items; P.name = name; P.dirHandle = handle;
     applyFix();
     P.byPath = new Map(P.items.map((x) => [x.path, x]));
@@ -2392,7 +2411,8 @@ window.MTExtras = (C) => {
   async function redate(progress = () => {}) {
     if (!P.dirHandle || P.access !== 'ok') return null;
     const entries = [];
-    for await (const f of walk(P.dirHandle, '')) entries.push({ path: f.path, getFile: () => f.handle.getFile() });
+    busy('Checking photo dates…');
+    try { for await (const f of walk(P.dirHandle, '')) entries.push({ path: f.path, getFile: () => f.handle.getFile() }); } catch (e) { busy(''); throw e; }
     return finishIndex(entries, P.name, P.dirHandle, progress);
   }
   async function fileFor(path) {
