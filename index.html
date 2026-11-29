@@ -1299,7 +1299,7 @@ body.dark .ylab { color: #9aa4b8; }
 </script>
 <div id="app">
   <header>
-    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.41<span class="vdate"> · 28 Nov 21:21</span></span></h1>
+    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.42<span class="vdate"> · 29 Nov 00:20</span></span></h1>
     <div class="search"><input id="q" type="text" placeholder="Search a place, town, country or date…  ( / )" autocomplete="off"></div>
     <button data-go="" title="Overview">🏠<span class="lbl"> Overview</span></button>
     <button id="btnToday">Latest day</button>
@@ -4027,6 +4027,14 @@ window.MTDateQuery = (function () {
     data.places.forEach((p, i) => p.id && S.byId.set(p.id, i));
     const homeCc = (S.A.homes.at(-1) && S.info[S.A.homes.at(-1).p].cc) || '';
     // trip categories + regular destinations
+    // dates you changed on a found trip (kept under its original key, like its name)
+    for (const t of S.A.trips) {
+      if (t.k == null) t.k = t.d0;
+      t.fd0 = t.d0; t.fd1 = t.d1;
+      const o = S.names['pd:t:' + t.k];
+      if (o) { const [a, b] = o.split(',').map(Number); if (isFinite(a) && isFinite(b) && b >= a) { t.d0 = a; t.d1 = b; t.edited = true; } }
+    }
+    S.A.trips.sort((a, b) => a.d0 - b.d0);
     const townCount = new Map();
     for (const t of S.A.trips) { const k = S.info[t.main].town; townCount.set(k, (townCount.get(k) || 0) + 1); }
     S.A.trips.forEach((t, i) => {
@@ -4983,7 +4991,7 @@ window.MTDateQuery = (function () {
     const pill = kind === 'home' ? ['Home', color.home] : kind === 'work' ? (isSchool(x) ? ['School / study', color.school] : ['Work', color.work]) : [CAT[x.cat][0], color[x.cat]];
     h += `<span class="pill" style="background:${pill[1]}">${pill[0]}</span><h2>${esc(periodTitle(kind, x))}${editBtn(kind[0] + ':' + (x.k ?? x.d0), periodTitle(kind, x))}</h2>`;
     h += `<div class="sub">${fmtDayLong(x.d0)} – ${fmtDayLong(x.d1)} · ${fmtSpan(x.d0, x.d1)}${x.edited ? ' <span class="muted small">(dates changed by you)</span>' : ''}<br>${esc(where(p))}</div>`;
-    if (kind !== 'trip') h += `<details class="pdates"${x.edited ? ' open' : ''}><summary>✎ Change dates</summary><div class="small muted">Found from your location history as ${fmtDay(x.fd0)} – ${fmtDay(x.fd1)}. Set the real dates if you moved in, started or left at another time.</div><div class="pdrow"><label>From <input type="date" id="pd0" value="${isoDay(x.d0)}"></label><label>To <input type="date" id="pd1" value="${isoDay(x.d1)}"></label><button class="primary" data-act="pd-save" data-key="${kind[0]}:${x.k}">Save dates</button>${x.edited ? `<button data-act="pd-reset" data-key="${kind[0]}:${x.k}">Back to found dates</button>` : ''}<span id="pdmsg" class="small"></span></div></details>`;
+    h += `<details class="pdates"${x.edited ? ' open' : ''}><summary>✎ Change dates</summary><div class="small muted">Found from your location history as ${fmtDay(x.fd0)} – ${fmtDay(x.fd1)}. ${kind === 'trip' ? 'Set the real first and last days of the trip if they were missed or run on.' : 'Set the real dates if you moved in, started or left at another time.'}</div><div class="pdrow"><label>From <input type="date" id="pd0" value="${isoDay(x.d0)}"></label><label>To <input type="date" id="pd1" value="${isoDay(x.d1)}"></label><button class="primary" data-act="pd-save" data-key="${kind[0]}:${x.k}">Save dates</button>${x.edited ? `<button data-act="pd-reset" data-key="${kind[0]}:${x.k}">Back to found dates</button>` : ''}<span id="pdmsg" class="small"></span></div></details>`;
     if (kind === 'home') {
       h += `<div class="kpis"><div class="kpi"><b>${x.nights}</b><span>nights here</span></div><div class="kpi"><b>${S.A.trips.filter((t) => t.d0 >= x.d0 && t.d0 <= x.d1 && t.nights).length}</b><span>trips away</span></div><div class="kpi"><b>${new Set(vs.map((v) => v.p)).size}</b><span>places visited</span></div></div>`;
       h += X.statsKpis(X.statsFor(x.d0, x.d1));
@@ -5789,8 +5797,9 @@ window.MTDateQuery = (function () {
       }
       await DB.put('kv', 'names', S.names);
       prepare(S.data);
-      const arr = kind === 'h' ? S.A.homes : S.A.works, x = arr.find((y) => y.k === +orig);
-      if (x) { location.replace('#/' + (kind === 'h' ? 'home' : 'work') + '/' + x.i); render(); } else render();
+      const arr = kind === 'h' ? S.A.homes : kind === 't' ? S.A.trips : S.A.works, x = arr.find((y) => y.k === +orig);
+      S.suggest = null; drawStrip();
+      if (x) { location.replace('#/' + (kind === 'h' ? 'home' : kind === 't' ? 'trip' : 'work') + '/' + x.i); render(); } else render();
       return;
     }
     if (a === 'ws-toggle') { const k = 'ws:' + t.dataset.d0; if (S.names[k] === '1') delete S.names[k]; else S.names[k] = '1'; await DB.put('kv', 'names', S.names); S.searchIdx = null; render(); drawStrip(); return; }
