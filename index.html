@@ -1317,7 +1317,7 @@ body.dark .molab { color: #9aa4b8; }
 </script>
 <div id="app">
   <header>
-    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.50<span class="vdate"> · 29 Nov 02:37</span></span></h1>
+    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.51<span class="vdate"> · 29 Nov 02:56</span></span></h1>
     <div class="search"><input id="q" type="text" placeholder="Search a place, town, country or date…  ( / )" autocomplete="off"></div>
     <button data-go="" title="Overview">🏠<span class="lbl"> Overview</span></button>
     <button id="btnToday">Latest day</button>
@@ -2822,6 +2822,8 @@ window.MTExtras = (C) => {
       }
     }
     let onMap = [];
+    // opening a photo pauses the replay (press ▶ to carry on)
+    const pauseR = () => { if (!R || !R.playing) return; R.playing = false; const b = el && el.querySelector('[data-r=play]'); if (b) b.textContent = '▶'; };
     const resetPhotos = () => { photoLayer.clearLayers(); pi = 0; onMap = []; const pv = el && el.querySelector('.rphoto'); if (pv) pv.innerHTML = ''; };
     const pinIcon = (x) => L.divIcon({ className: '', html: `<div class="rpin">${x.kind === 'vid' ? '🎥' : '📷'}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] });
     const pinPhoto = (x, ll) => {
@@ -2829,7 +2831,7 @@ window.MTExtras = (C) => {
       const k = photos.indexOf(x);
       const mk = L.marker(at, { icon: pinIcon(x), zIndexOffset: 500 })
         .bindTooltip(`${x.kind === 'vid' ? '🎥 Video' : '📷 Photo'} · ${C.fmtTime(x.t, 0)}${x.g ? '' : '<br><span style="opacity:.7">no location in the file: shown where you were</span>'}`)
-        .on('click', () => openLightbox(photos, k)).addTo(photoLayer);
+        .on('click', () => { pauseR(); openLightbox(photos, k); }).addTo(photoLayer);
       mk.mtPhoto = x;
       if (!featured.has(x)) return;
       const src = x.kind === 'vid' ? videoThumb(x.path) : smallThumb(x.path);
@@ -2872,7 +2874,7 @@ window.MTExtras = (C) => {
       if (a === 'play') { R.playing = !R.playing; R.last = performance.now(); e.target.textContent = R.playing ? '⏸' : '▶'; if (R.playing && R.pos >= R.total) { R.pos = 0; R.idx = 0; resetTrail(); resetPhotos(); R.follow = true; R.recenter = true; } }
       if (a === 'stop') { stopReplay(); C.render(); }
       const pv = e.target.closest('.rphoto');
-      if (pv && pv.dataset.k !== undefined) openLightbox(photos, +pv.dataset.k);
+      if (pv && pv.dataset.k !== undefined) { pauseR(); openLightbox(photos, +pv.dataset.k); }
     };
     el.querySelector('[data-r=speed]').onchange = (e) => (R.speed = +e.target.value);
     el.querySelector('[data-r=seek]').oninput = (e) => { R.pos = (+e.target.value / 1000) * R.total; R.idx = 0; resetTrail(); resetPhotos(); R.follow = true; R.recenter = true; };
