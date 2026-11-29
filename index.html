@@ -1300,7 +1300,7 @@ body.dark .ylab { color: #9aa4b8; }
 </script>
 <div id="app">
   <header>
-    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.44<span class="vdate"> · 29 Nov 00:51</span></span></h1>
+    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.45<span class="vdate"> · 29 Nov 01:02</span></span></h1>
     <div class="search"><input id="q" type="text" placeholder="Search a place, town, country or date…  ( / )" autocomplete="off"></div>
     <button data-go="" title="Overview">🏠<span class="lbl"> Overview</span></button>
     <button id="btnToday">Latest day</button>
@@ -5732,6 +5732,51 @@ window.MTDateQuery = (function () {
   // From / To date pairs (adding or editing an entry, changing a home, job or trip's dates): the To picker opens on
   // the From date and won't go before it, and moving From past To brings To along
   const TO_FROM = { md1: 'md0', pd1: 'pd0' };
+  // Mouse wheel over a date box steps it: the day, month or year, whichever part the pointer is over
+  // (worked out from where the browser puts each part for this computer's date format). Doesn't scroll the page.
+  const dateParts = (() => {
+    try {
+      const parts = new Intl.DateTimeFormat(undefined, { day: '2-digit', month: '2-digit', year: 'numeric' }).formatToParts(new Date(2026, 10, 29));
+      let i = 0; const out = [];
+      for (const p of parts) { const n = p.value.length; if (p.type === 'day' || p.type === 'month' || p.type === 'year') out.push({ t: p.type, a: i, b: i + n }); i += n; }
+      return { segs: out, len: i };
+    } catch { return { segs: [{ t: 'day', a: 0, b: 2 }, { t: 'month', a: 3, b: 5 }, { t: 'year', a: 6, b: 10 }], len: 10 }; }
+  })();
+  let measureCtx = null;
+  function partAt(inp, clientX) {
+    const r = inp.getBoundingClientRect(), cs = getComputedStyle(inp);
+    const x = clientX - r.left - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.borderLeftWidth || 0);
+    measureCtx = measureCtx || document.createElement('canvas').getContext('2d');
+    measureCtx.font = cs.font;
+    const cw = measureCtx.measureText('0').width || 8;
+    const ch = x / cw; // roughly which character the pointer is over
+    for (const sg of dateParts.segs) if (ch < sg.b + 0.5) return sg.t;
+    return dateParts.segs[dateParts.segs.length - 1].t;
+  }
+  let wheelAcc = 0;
+  document.addEventListener('wheel', (e) => {
+    const inp = e.target;
+    if (!(inp instanceof HTMLInputElement) || inp.type !== 'date' || inp.disabled) return;
+    e.preventDefault();
+    wheelAcc += e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY;
+    if (Math.abs(wheelAcc) < 40) return; // trackpads send many tiny steps
+    const dir = wheelAcc < 0 ? 1 : -1; wheelAcc = 0;
+    const fr = fromFor(inp);
+    const startIso = inp.value || (fr && fr.value) || inp.min || isoDay(Math.floor(Date.now() / DAY));
+    const [y, m, d] = startIso.split('-').map(Number);
+    const part = partAt(inp, e.clientX);
+    let t;
+    if (part === 'year') { const dim = new Date(Date.UTC(y + dir, m, 0)).getUTCDate(); t = Date.UTC(y + dir, m - 1, Math.min(d, dim)); }
+    else if (part === 'month') { const nm = m - 1 + dir, dim = new Date(Date.UTC(y, nm + 1, 0)).getUTCDate(); t = Date.UTC(y, nm, Math.min(d, dim)); }
+    else t = Date.UTC(y, m - 1, d + (inp.value ? dir : 0));
+    let v = new Date(t).toISOString().slice(0, 10);
+    if (inp.min && v < inp.min) v = inp.min;
+    if (inp.max && v > inp.max) v = inp.max;
+    if (v === inp.value) return;
+    inp.value = v;
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  }, { passive: false });
   const fromFor = (el) => el && el.id && TO_FROM[el.id] ? document.getElementById(TO_FROM[el.id]) : null;
   const primeTo = (to) => { const fr = fromFor(to); if (!fr || !fr.value) return; to.min = fr.value; if (!to.value || to.value < fr.value) to.value = fr.value; };
   for (const ev of ['pointerdown', 'focusin']) document.addEventListener(ev, (e) => { if (e.target && e.target.id && TO_FROM[e.target.id]) primeTo(e.target); }, true);
