@@ -1317,7 +1317,7 @@ body.dark .molab { color: #9aa4b8; }
 </script>
 <div id="app">
   <header>
-    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.48<span class="vdate"> · 29 Nov 02:25</span></span></h1>
+    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.49<span class="vdate"> · 29 Nov 02:31</span></span></h1>
     <div class="search"><input id="q" type="text" placeholder="Search a place, town, country or date…  ( / )" autocomplete="off"></div>
     <button data-go="" title="Overview">🏠<span class="lbl"> Overview</span></button>
     <button id="btnToday">Latest day</button>
@@ -5172,7 +5172,7 @@ window.MTDateQuery = (function () {
   }
 
   // A date range typed in the search box: what was going on, where you went, and the photos
-  function viewDates(d0, d1) {
+  function viewDates(d0, d1, compact) { // compact (a month): just its trips and photos
     if (!isFinite(d0) || !isFinite(d1)) return viewOverview();
     if (d1 < d0) [d0, d1] = [d1, d0];
     const vs = visitsInDays(d0, d1), dc = daysWithData();
@@ -5183,12 +5183,12 @@ window.MTDateQuery = (function () {
     h += `<div class="kpis"><div class="kpi"><b>${tracked.toLocaleString()}</b><span>days with location history</span></div><div class="kpi"><b>${new Set(vs.map((v) => v.p)).size.toLocaleString()}</b><span>places</span></div><div class="kpi"><b>${photos.length.toLocaleString()}</b><span>photos</span></div></div>`;
     if (d1 - d0 <= 21 && tracked) h += `<div class="tripnav"><button data-act="replay" data-t0="${d0 * DAY - 6 * 3600000}" data-t1="${(d1 + 1) * DAY + 6 * 3600000}" data-sec="120">▶ Replay these days</button></div>`;
     const ctx = [];
-    for (const x of S.A.homes.filter(over)) ctx.push({ d0: x.d0, html: rowHtml({ go: 'home/' + x.i, dot: color.home, t: esc(periodTitle('home', x)), s: `Home · ${fmtMonth(x.d0)} – ${fmtMonth(x.d1)}` }) });
-    for (const x of S.A.works.filter(over)) ctx.push({ d0: x.d0, html: rowHtml({ go: 'work/' + x.i, dot: isSchool(x) ? color.school : color.work, t: esc(periodTitle('work', x)), s: `${isSchool(x) ? 'School / study' : 'Work'} · ${fmtMonth(x.d0)} – ${fmtMonth(x.d1)}` }) });
+    if (!compact) for (const x of S.A.homes.filter(over)) ctx.push({ d0: x.d0, html: rowHtml({ go: 'home/' + x.i, dot: color.home, t: esc(periodTitle('home', x)), s: `Home · ${fmtMonth(x.d0)} – ${fmtMonth(x.d1)}` }) });
+    if (!compact) for (const x of S.A.works.filter(over)) ctx.push({ d0: x.d0, html: rowHtml({ go: 'work/' + x.i, dot: isSchool(x) ? color.school : color.work, t: esc(periodTitle('work', x)), s: `${isSchool(x) ? 'School / study' : 'Work'} · ${fmtMonth(x.d0)} – ${fmtMonth(x.d1)}` }) });
     for (const t of S.A.trips.filter(over)) ctx.push({ d0: t.d0, html: rowHtml({ go: 'trip/' + t.i, dot: color[t.cat], t: esc(periodTitle('trip', t)) + (t.flights ? ' ✈️' : ''), s: `${fmtDay(t.d0)}${t.d1 > t.d0 ? ' – ' + fmtDay(t.d1) : ''}`, r: t.nights ? t.nights + ' n' : 'day' }) });
-    for (const e of M.list().filter(over)) ctx.push({ d0: e.d0, html: M.rowFor(e) });
-    if (ctx.length) h += `<h3>Going on at the time</h3><div class="list">${ctx.sort((a, b) => a.d0 - b.d0).slice(0, 60).map((r) => r.html).join('')}</div>`;
-    if (d1 - d0 <= 62) {
+    for (const e of M.list().filter(over)) if (!compact || e.kind === 'holiday') ctx.push({ d0: e.d0, html: M.rowFor(e) });
+    if (ctx.length) h += `<h3>${compact ? 'Trips' : 'Going on at the time'}</h3><div class="list">${ctx.sort((a, b) => a.d0 - b.d0).slice(0, 60).map((r) => r.html).join('')}</div>`;
+    if (d1 - d0 <= 62 && !compact) {
       h += `<h3>Day by day</h3><div class="list">`;
       for (let d = d0; d <= d1; d++) {
         const dv = vs.filter((v) => localDay(v.s, v.o) === d);
@@ -5199,7 +5199,7 @@ window.MTDateQuery = (function () {
       h += `</div>`;
     }
     h += X.galleryHtml(photos, 'Photos from these dates');
-    if (vs.length) h += `<h3>Most visited places</h3>` + placesTable(vs, 25).html;
+    if (vs.length && !compact) h += `<h3>Most visited places</h3>` + placesTable(vs, 25).html;
     if (!tracked && !photos.length && !ctx.length) h += `<div class="muted">Nothing recorded for these dates.</div>`;
     h += `</div>`;
     side().innerHTML = h;
@@ -5235,7 +5235,7 @@ window.MTDateQuery = (function () {
     const [y, m] = String(arg || '').split('-').map(Number);
     if (!(y > 1900 && y < 3000 && m >= 1 && m <= 12)) return viewOverview();
     const d0 = Date.UTC(y, m - 1, 1) / DAY, d1 = Date.UTC(y, m, 0) / DAY;
-    viewDates(d0, d1);
+    viewDates(d0, d1, true);
     S.yearSel = [d0, d1]; S.selKind = 'month';
     const v = side().querySelector('.view');
     const pill = v.querySelector('.pill'); if (pill) pill.textContent = '📅 Month';
