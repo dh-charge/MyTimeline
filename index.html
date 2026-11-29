@@ -993,7 +993,7 @@ details.merge .r button { white-space: nowrap; font-size: 12px; }
 @keyframes rpop { 0% { transform: scale(2.2); opacity: .2; } 100% { transform: scale(1); opacity: 1; } }
 .replayctl .rphoto { display: flex; align-items: center; gap: 6px; cursor: pointer; margin-top: 4px; }
 .replayctl .rphoto:empty { display: none; }
-.replayctl .rphoto img { width: 64px; height: 48px; object-fit: cover; border-radius: 4px; }
+.replayctl .rphoto img { max-width: 120px; max-height: 90px; object-fit: contain; border-radius: 4px; }
 .replayctl .rphotos { color: var(--muted); margin-top: 2px; }
 
 /* save file indicator */
@@ -1140,8 +1140,8 @@ body.sizing, body.sizing * { cursor: col-resize !important; user-select: none !i
 body.dark #strip .inner { --dayline: rgba(148,163,184,.10); --dayline-wk: rgba(148,163,184,.26); }
 
 /* replay: photo thumbnails on the map */
-.rthumb { position: relative; width: 64px; height: 64px; border-radius: 10px; border: 3px solid #fff; box-shadow: 0 3px 10px rgba(0,0,0,.45); background: #e5e7eb; overflow: visible; cursor: zoom-in; animation: rthumbin .35s ease-out; }
-.rthumb img { width: 100%; height: 100%; object-fit: cover; border-radius: 7px; display: block; }
+.rthumb { position: relative; width: 116px; height: 116px; box-sizing: border-box; border-radius: 8px; border: 3px solid #fff; box-shadow: 0 3px 10px rgba(0,0,0,.45); background: #e5e7eb; overflow: visible; cursor: zoom-in; animation: rthumbin .35s ease-out; }
+.rthumb img { width: 100%; height: 100%; object-fit: cover; border-radius: 5px; display: block; }
 .rthumb::after { content: ''; position: absolute; left: 50%; bottom: -10px; margin-left: -7px; border: 7px solid transparent; border-top-color: #fff; border-bottom: 0; }
 .rthumb span { position: absolute; left: 50%; top: -20px; transform: translateX(-50%); background: rgba(17,24,39,.85); color: #fff; font-size: 10.5px; padding: 1px 6px; border-radius: 6px; white-space: nowrap; }
 .rthumb i { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 22px; height: 22px; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; font: normal 10px/22px sans-serif; text-align: center; }
@@ -1317,7 +1317,7 @@ body.dark .molab { color: #9aa4b8; }
 </script>
 <div id="app">
   <header>
-    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.49<span class="vdate"> · 29 Nov 02:31</span></span></h1>
+    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.50<span class="vdate"> · 29 Nov 02:37</span></span></h1>
     <div class="search"><input id="q" type="text" placeholder="Search a place, town, country or date…  ( / )" autocomplete="off"></div>
     <button data-go="" title="Overview">🏠<span class="lbl"> Overview</span></button>
     <button id="btnToday">Latest day</button>
@@ -2809,7 +2809,7 @@ window.MTExtras = (C) => {
     let pi = 0;
     // A handful of photos, spread through the day, show as picture thumbnails on the map; the rest stay small pins.
     // At most a few thumbnails are on screen at once: older ones shrink back to pins as new ones appear.
-    const FEATURE_MAX = 12, THUMBS_ON_MAP = 4;
+    const FEATURE_MAX = 12, THUMBS_ON_MAP = 4, THUMB_PX = 110;
     const featured = new Set();
     if (P.access === 'ok') {
       const usable = photos.filter((x) => x.kind !== 'heic');
@@ -2835,11 +2835,15 @@ window.MTExtras = (C) => {
       const src = x.kind === 'vid' ? videoThumb(x.path) : smallThumb(x.path);
       src.then((u) => {
         if (!R || !photoLayer.hasLayer(mk)) return;
-        mk.setIcon(L.divIcon({ className: '', html: `<div class="rthumb"><img src="${u}" alt="">${x.kind === 'vid' ? '<i>▶</i>' : ''}<span>${C.fmtTime(x.t, 0)}</span></div>`, iconSize: [64, 64], iconAnchor: [32, 72] }));
+        return new Promise((ok) => { const im = new Image(); im.onload = () => ok([im.naturalWidth, im.naturalHeight]); im.onerror = () => ok([1, 1]); im.src = u; }).then(([nw, nh]) => {
+        if (!R || !photoLayer.hasLayer(mk)) return;
+        // the frame follows the photo's own shape: its longer side is THUMB_PX, plus the 3px border each side
+        const r = nw && nh ? nw / nh : 1, w = Math.round(r >= 1 ? THUMB_PX : THUMB_PX * r) + 6, h = Math.round(r >= 1 ? THUMB_PX / r : THUMB_PX) + 6;
+        mk.setIcon(L.divIcon({ className: '', html: `<div class="rthumb" style="width:${w}px;height:${h}px"><img src="${u}" alt="">${x.kind === 'vid' ? '<i>▶</i>' : ''}<span>${C.fmtTime(x.t, 0)}</span></div>`, iconSize: [w, h], iconAnchor: [w / 2, h + 8] }));
         mk.setZIndexOffset(1500 + onMap.length);
         onMap.push(mk);
         while (onMap.length > THUMBS_ON_MAP) { const old = onMap.shift(); old.setIcon(pinIcon(old.mtPhoto)); old.setZIndexOffset(500); }
-      }).catch(() => {});
+      }); }).catch(() => {});
     };
     const showPhotoQuiet = pinPhoto;
     const showPhoto = async (x) => {
