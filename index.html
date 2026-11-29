@@ -1261,6 +1261,7 @@ body.dark .ylab { color: #9aa4b8; }
 .mapclear { background: var(--panel, #fff); color: var(--ink, #111); border: 2px solid rgba(0,0,0,.2); border-radius: 6px; padding: 4px 9px; font: 600 12.5px system-ui, sans-serif; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
 .mapclear:hover { background: color-mix(in srgb, var(--accent) 12%, var(--panel, #fff)); }
 .mapclear[hidden] { display: none; }
+#side .daywhere { margin-top: 10px; }
 </style>
 </head>
 <body>
@@ -1299,7 +1300,7 @@ body.dark .ylab { color: #9aa4b8; }
 </script>
 <div id="app">
   <header>
-    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.42<span class="vdate"> · 29 Nov 00:20</span></span></h1>
+    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.43<span class="vdate"> · 29 Nov 00:39</span></span></h1>
     <div class="search"><input id="q" type="text" placeholder="Search a place, town, country or date…  ( / )" autocomplete="off"></div>
     <button data-go="" title="Overview">🏠<span class="lbl"> Overview</span></button>
     <button id="btnToday">Latest day</button>
@@ -3436,7 +3437,7 @@ window.MTManual = function (C) {
       const pd = photoDays(s.photos);
       const dayLine = pd.slice(0, 14).map((r) => `<span class="sday"><b>${C.fmtDay(r.d)}</b> ${esc(r.town || 'no location')} · ${r.photos.length}</span>`).join('') + (pd.length > 14 ? `<span class="sday muted">+ ${pd.length - 14} more days</span>` : '');
       h += `<div class="sugg" data-k="${s.key}"><div class="t"><span class="dot" style="background:${KINDS[s.kind][1]}"></span> <b>${esc(s.title)}</b></div><div class="small muted">${dates(s)}${s.nights ? ` · ${s.nights} night${s.nights === 1 ? '' : 's'}` : ''} · ${s.photos.length} photos${s.label ? ' · ' + esc(s.label) : ' · no location in the photos'}${s.away ? ` · ${s.km.toLocaleString()} km from ${esc(s.from || 'home')}` : ''}${s.abroad ? ' · abroad' : ''}${s.towns && s.towns.length > 1 ? ' · ' + esc(s.towns.slice(0, 6).join(' → ')) : ''} · looks like: ${KINDS[s.kind][0].toLowerCase()}</div>` +
-        `<div class="sdays">${dayLine}</div>` + X.galleryHtml(s.photos, 'Photos', 12) + `<div style="display:flex;gap:8px;margin-top:6px"><button class="primary" data-act="m-sugg-add" data-k="${s.key}">Add…</button><button data-act="m-sugg-no" data-k="${s.key}">Not needed</button></div></div>`;
+        `<div class="sdays">${dayLine}</div><div style="display:flex;gap:8px;margin:6px 0 2px"><button class="primary" data-act="m-sugg-add" data-k="${s.key}">Add…</button><button data-act="m-sugg-no" data-k="${s.key}">Not needed</button></div>` + X.galleryHtml(s.photos, 'Photos', 12) + `</div>`;
     });
     h += '</div>';
     if (sg.length > 150) h += `<div class="small muted">+ ${sg.length - 150} more</div>`;
@@ -5199,15 +5200,17 @@ window.MTDateQuery = (function () {
     const items = [...vs.map((v) => ({ k: 'v', s: Math.max(v.s, d * DAY - v.o * 60000), v })), ...mv.map((m) => ({ k: 'm', s: m.s, m }))].sort((a, b) => a.s - b.s);
     const dc = daysWithData();
     const home = periodAt(S.A.homes, d), work = periodAt(S.A.works, d), trip = S.A.trips.find((t) => d >= t.d0 && d <= t.d1);
-    let h = `<div class="view">${backBar()}<div class="daynav"><button data-act="day" data-d="${d - 1}">◀</button><input type="date" id="daypick" value="${isoDay(d)}"><button data-act="day" data-d="${d + 1}">▶</button></div><h2>${fmtDayLong(d)}</h2><div class="sub">`;
+    let h = `<div class="view">${backBar()}<div class="daynav"><button data-act="day" data-d="${d - 1}">◀</button><input type="date" id="daypick" value="${isoDay(d)}"><button data-act="day" data-d="${d + 1}">▶</button></div><h2>${fmtDayLong(d)}</h2>`;
+    // living / working / trip lines and the replay button go below the calendar, so the calendar never moves
+    let ctxHtml = '<div class="sub daywhere">';
     const ctx = [];
     if (home) ctx.push(`Living: <a href="#/home/${home.i}">${esc(periodTitle('home', home))}</a>`);
     if (work) ctx.push(`${isSchool(work) ? 'Studying' : 'Working'}: <a href="#/work/${work.i}">${esc(periodTitle('work', work))}</a>`);
     if (trip) ctx.push(`On a trip: <a href="#/trip/${trip.i}">${esc(periodTitle('trip', trip))}</a>`);
     ctx.push(...M.dayContext(d));
-    h += ctx.join('<br>') + `</div>`;
+    ctxHtml += ctx.join('<br>') + `</div>`;
     const dayPhotos = X.photosInDay(d);
-    if (items.length) h += `<button data-act="replay" data-t0="${d * DAY - (vs[0] ? vs[0].o : 0) * 60000}" data-t1="${(d + 1) * DAY - (vs[0] ? vs[0].o : 0) * 60000}" data-sec="70">▶ Replay this day</button>`;
+    if (items.length) ctxHtml += `<button data-act="replay" data-t0="${d * DAY - (vs[0] ? vs[0].o : 0) * 60000}" data-t1="${(d + 1) * DAY - (vs[0] ? vs[0].o : 0) * 60000}" data-sec="70">▶ Replay this day</button>`;
     // month calendar
     const x = new Date(d * DAY), y = x.getUTCFullYear(), m = x.getUTCMonth();
     const first = Date.UTC(y, m, 1) / DAY, last = Date.UTC(y, m + 1, 0) / DAY;
@@ -5220,7 +5223,7 @@ window.MTDateQuery = (function () {
       const bg = n ? (tr ? color[tr.cat] + '55' : `rgba(37,99,235,${0.12 + 0.5 * (n / maxC)})`) : '#f3f4f6';
       h += `<div class="d ${k === d ? 'cur' : ''}" data-act="day" data-d="${k}" style="background:${bg}">${k - first + 1}</div>`;
     }
-    h += `</div>` + X.galleryHtml(dayPhotos, 'Photos') + `<h3 class="tlhead">Timeline <button class="link small" data-act="dayall" id="dayall" hidden>Show whole day</button></h3><div class="small muted">Click a journey to see it on its own, or a stop to pick it out on the day's path. Click a place name for every visit there.</div><div id="evnote" class="small muted"></div><div class="list timeline-day">`;
+    h += `</div>` + ctxHtml + X.galleryHtml(dayPhotos, 'Photos') + `<h3 class="tlhead">Timeline <button class="link small" data-act="dayall" id="dayall" hidden>Show whole day</button></h3><div class="small muted">Click a journey to see it on its own, or a stop to pick it out on the day's path. Click a place name for every visit there.</div><div id="evnote" class="small muted"></div><div class="list timeline-day">`;
     if (!items.length) h += `<div class="muted">No location history for this day. <button class="link" data-act="m-add" data-d="${d}">✎ Add something for this day</button></div>`;
     let n = 0;
     const markers = [];
