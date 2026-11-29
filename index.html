@@ -1287,6 +1287,9 @@ body.dark .molab { color: #9aa4b8; }
 .lythumbs { display: flex; gap: 4px; margin-top: 5px; }
 .lythumb { width: 44px; height: 44px; object-fit: cover; border-radius: 5px; background: #eef0f3; }
 body.dark .lythumb { background: #1c2638; }
+
+/* while a day is being photographed: hide the bits that shouldn't be in the picture */
+body.grabbing #toast, body.grabbing .leaflet-control-zoom, body.grabbing #mapclear, body.grabbing [data-act=grab], body.grabbing .leaflet-tooltip { visibility: hidden; }
 </style>
 </head>
 <body>
@@ -1325,7 +1328,7 @@ body.dark .lythumb { background: #1c2638; }
 </script>
 <div id="app">
   <header>
-    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.53<span class="vdate"> · 29 Nov 23:44</span></span></h1>
+    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.54<span class="vdate"> · 29 Nov 23:46</span></span></h1>
     <div class="search"><input id="q" type="text" placeholder="Search a place, town, country or date…  ( / )" autocomplete="off"></div>
     <button data-go="" title="Overview">🏠<span class="lbl"> Overview</span></button>
     <button id="btnToday">Latest day</button>
@@ -5367,6 +5370,7 @@ window.MTDateQuery = (function () {
     ctxHtml += ctx.join('<br>') + `</div>`;
     const dayPhotos = X.photosInDay(d);
     if (items.length) ctxHtml += `<button data-act="replay" data-t0="${d * DAY - (vs[0] ? vs[0].o : 0) * 60000}" data-t1="${(d + 1) * DAY - (vs[0] ? vs[0].o : 0) * 60000}" data-sec="70">▶ Replay this day</button>`;
+    ctxHtml += ` <button data-act="grab" data-d="${d}" title="Take a picture of the map, your tracks, photos and this panel to share">📸 Share this day</button>`;
     // month calendar
     const x = new Date(d * DAY), y = x.getUTCFullYear(), m = x.getUTCMonth();
     const first = Date.UTC(y, m, 1) / DAY, last = Date.UTC(y, m + 1, 0) / DAY;
@@ -5541,6 +5545,59 @@ window.MTDateQuery = (function () {
   }
 
   // ---------------- dialogs ----------------
+  // ---------------- share a day as a picture ----------------
+  // The browser takes a picture of this tab (it asks first); it's cropped to everything below the timeline:
+  // the panel on the left and the map with its tracks and photos. Nothing is uploaded: copy, save or share it yourself.
+  async function grabScreen(d) {
+    const md = navigator.mediaDevices;
+    if (!md || !md.getDisplayMedia) {
+      toast('This browser can’t take a picture of the page. Use your device’s own screenshot instead (on a phone, usually the power and volume-up buttons together).');
+      return;
+    }
+    let stream;
+    try {
+      stream = await md.getDisplayMedia({ video: { displaySurface: 'browser', frameRate: 5, width: { ideal: Math.round(window.innerWidth * (window.devicePixelRatio || 1)) }, height: { ideal: Math.round(window.innerHeight * (window.devicePixelRatio || 1)) } }, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include', surfaceSwitching: 'exclude' });
+    } catch { return; } // cancelled
+    document.body.classList.add('grabbing');
+    let blob = null, w = 0, h = 0;
+    try {
+      const v = document.createElement('video');
+      v.muted = true; v.playsInline = true; v.srcObject = stream;
+      await v.play();
+      await new Promise((r) => setTimeout(r, 450)); // let the page settle after the "sharing this tab" bar appears
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const vw = v.videoWidth, vh = v.videoHeight;
+      const tr = stream.getVideoTracks()[0], surf = tr && tr.getSettings ? tr.getSettings().displaySurface : '';
+      let sx = 0, sy = 0, sw = vw, sh = vh;
+      if (!surf || surf === 'browser') { // this tab: crop to below the timeline
+        const k = vw / window.innerWidth, r = document.querySelector('main').getBoundingClientRect();
+        sx = Math.max(0, Math.round(r.left * k)); sy = Math.max(0, Math.round(r.top * k));
+        sw = Math.min(vw - sx, Math.round(r.width * k)); sh = Math.min(vh - sy, Math.round(r.height * k));
+      }
+      const c = document.createElement('canvas'); c.width = w = sw; c.height = h = sh;
+      c.getContext('2d').drawImage(v, sx, sy, sw, sh, 0, 0, sw, sh);
+      blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+    } catch (err) { console.warn(err); }
+    finally { stream.getTracks().forEach((t) => t.stop()); document.body.classList.remove('grabbing'); }
+    if (!blob) { toast('Couldn’t take the picture. Try again, or use your device’s own screenshot.'); return; }
+    const name = `${fileBase()} ${isoDay(d)}.png`, url = URL.createObjectURL(blob);
+    const file = new File([blob], name, { type: 'image/png' });
+    const canShare = !!(navigator.canShare && navigator.canShare({ files: [file] }));
+    const canCopy = !!(navigator.clipboard && window.ClipboardItem);
+    const m = modal(`<h3 style="margin-top:0">📸 ${esc(fmtDayLong(d))}</h3>
+      <img src="${url}" alt="" id="grabimg" style="display:block;max-width:100%;max-height:60vh;border-radius:8px;border:1px solid var(--line,#e5e7eb);margin:0 auto">
+      <div class="small muted" style="margin:6px 0">${w} × ${h} picture, kept on this device until you copy, save or share it.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">${canCopy ? '<button data-g="copy">Copy</button>' : ''}<button data-g="save" class="primary">Save picture</button>${canShare ? '<button data-g="share">Share…</button>' : ''}<button data-g="close">Close</button></div>`);
+    m.querySelector('.dialog').style.maxWidth = 'min(960px, 94vw)';
+    const done = () => { m.remove(); URL.revokeObjectURL(url); };
+    m.onclick = async (e) => {
+      const g = e.target.dataset && e.target.dataset.g; if (!g) return;
+      if (g === 'close') return done();
+      if (g === 'save') { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); e.target.textContent = 'Saved ✓'; }
+      if (g === 'copy') { try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); e.target.textContent = 'Copied ✓'; } catch { e.target.textContent = 'Couldn’t copy'; } }
+      if (g === 'share') { try { await navigator.share({ files: [file], title: fmtDayLong(d) }); } catch {} }
+    };
+  }
   function modal(html) {
     const m = document.createElement('div');
     m.id = 'modal';
@@ -6032,6 +6089,7 @@ window.MTDateQuery = (function () {
     if (t.dataset.go !== undefined && !t.dataset.act) { go(t.dataset.go); return; }
     const a = t.dataset.act;
     if (a === 'back') history.back();
+    if (a === 'grab') { grabScreen(+t.dataset.d); return; }
     if (a === 'replay') { if (!X.replay(+t.dataset.t0, +t.dataset.t1, +t.dataset.sec)) alertInline(t, 'Not enough location points to replay.'); }
     if (a === 'photo-reconnect') { if (await X.reconnect()) render(); }
     if (a === 'photo-folder') openSettings(false);
