@@ -1300,7 +1300,7 @@ body.dark .ylab { color: #9aa4b8; }
 </script>
 <div id="app">
   <header>
-    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.43<span class="vdate"> · 29 Nov 00:39</span></span></h1>
+    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.44<span class="vdate"> · 29 Nov 00:51</span></span></h1>
     <div class="search"><input id="q" type="text" placeholder="Search a place, town, country or date…  ( / )" autocomplete="off"></div>
     <button data-go="" title="Overview">🏠<span class="lbl"> Overview</span></button>
     <button id="btnToday">Latest day</button>
@@ -5729,6 +5729,19 @@ window.MTDateQuery = (function () {
 
   // ---------------- events ----------------
   let pAnchor = null, pAnchorPath = ''; // the photo a shift-click selects from
+  // From / To date pairs (adding or editing an entry, changing a home, job or trip's dates): the To picker opens on
+  // the From date and won't go before it, and moving From past To brings To along
+  const TO_FROM = { md1: 'md0', pd1: 'pd0' };
+  const fromFor = (el) => el && el.id && TO_FROM[el.id] ? document.getElementById(TO_FROM[el.id]) : null;
+  const primeTo = (to) => { const fr = fromFor(to); if (!fr || !fr.value) return; to.min = fr.value; if (!to.value || to.value < fr.value) to.value = fr.value; };
+  for (const ev of ['pointerdown', 'focusin']) document.addEventListener(ev, (e) => { if (e.target && e.target.id && TO_FROM[e.target.id]) primeTo(e.target); }, true);
+  document.addEventListener('change', (e) => {
+    const id = e.target && e.target.id, toId = id && Object.keys(TO_FROM).find((k) => TO_FROM[k] === id);
+    if (!toId) return;
+    const to = document.getElementById(toId); if (!to || !e.target.value) return;
+    to.min = e.target.value;
+    if (to.value && to.value < e.target.value) to.value = e.target.value;
+  }, true);
   document.addEventListener('click', async (e) => {
     const cell = e.target.closest('.pcell');
     if (cell && longPressed) { longPressed = false; return; } // the press-and-hold menu is open
