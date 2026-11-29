@@ -1311,7 +1311,7 @@ body.dark .ylab { color: #9aa4b8; }
 </script>
 <div id="app">
   <header>
-    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.46<span class="vdate"> · 29 Nov 01:14</span></span></h1>
+    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.47<span class="vdate"> · 29 Nov 01:24</span></span></h1>
     <div class="search"><input id="q" type="text" placeholder="Search a place, town, country or date…  ( / )" autocomplete="off"></div>
     <button data-go="" title="Overview">🏠<span class="lbl"> Overview</span></button>
     <button id="btnToday">Latest day</button>
@@ -2118,14 +2118,22 @@ window.MTExtras = (C) => {
   }
   // Move photos to another day. keepGaps: shift them all by the same number of days (so a 3-day trip stays 3 days);
   // otherwise each lands on that day at its own time of day. Returns what's needed to undo it.
+  // a photo's hidden duplicate copies go wherever it goes: otherwise, once moved apart, the copies stop matching
+  // it and pop up as extra photos where it used to be
+  function withCopies(paths) {
+    const set = new Set(paths);
+    for (const x of P.items) if (x.dup && set.has(x.dup)) set.add(x.path);
+    return [...set];
+  }
   async function movePhotos(paths, day, keepGaps) {
-    const xs = paths.map((p) => P.byPath.get(p)).filter(Boolean);
+    const xs = withCopies(paths).map((p) => P.byPath.get(p)).filter(Boolean);
+    const shown = paths.length;
     if (!xs.length) return null;
     const undo = xs.map((x) => [x.path, P.fix[x.path] ?? null]);
     const first = Math.min(...xs.map((x) => Math.floor(x.t / DAY)));
     for (const x of xs) P.fix[x.path] = keepGaps ? x.t + (day - first) * DAY : day * DAY + (((x.t % DAY) + DAY) % DAY);
     await saveFix();
-    return { undo, n: xs.length };
+    return { undo, n: shown };
   }
   async function undoMove(u) {
     if (!u) return;
@@ -2134,9 +2142,9 @@ window.MTExtras = (C) => {
     await saveFix();
   }
   // hidden photos stay indexed but don't show anywhere; Settings can bring them back
-  async function hidePhotos(paths) { const undo = paths.map((p) => [p, !!P.hide[p]]); for (const p of paths) P.hide[p] = 1; await saveFix(); return { hide: undo, n: paths.length }; }
+  async function hidePhotos(paths) { const all = withCopies(paths); const undo = all.map((p) => [p, !!P.hide[p]]); for (const p of all) P.hide[p] = 1; await saveFix(); return { hide: undo, n: paths.length }; }
   async function unhideAll() { P.hide = {}; await saveFix(); }
-  async function resetPhoto(path) { delete P.fix[path]; await saveFix(); }
+  async function resetPhoto(path) { for (const p of withCopies([path])) delete P.fix[p]; await saveFix(); }
   // items: {path, t: local wall-clock ms, g: [lat,lng] | null, src: 'takeout'|'exif'|'file', kind: 'img'|'heic'|'vid'}
 
   async function loadPhotos() {
@@ -2932,7 +2940,7 @@ window.MTExtras = (C) => {
   function exportBackup() {
     const g = {};
     for (const [id, rec] of S.gc) { const { photoUris, ...rest } = rec; g[id] = rest; }
-    const data = { app: 'MyTimeline', version: 1, exportedAt: new Date().toISOString(), names: S.names, merges: S.merges, manual: C.M().list(), manualDismissed: C.M().dismissed(), googlePlaces: g, settings: { mapType: C.settings.mapType, autoName: C.settings.autoName, topN: C.settings.topN, tags: C.settings.tags }, categories: S.cats };
+    const data = { app: 'MyTimeline', version: 1, exportedAt: new Date().toISOString(), names: S.names, merges: S.merges, manual: C.M().list(), manualDismissed: C.M().dismissed(), googlePlaces: g, settings: { mapType: C.settings.mapType, autoName: C.settings.autoName, topN: C.settings.topN, tags: C.settings.tags, dateOrder: C.settings.dateOrder }, categories: S.cats };
     const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -2977,7 +2985,7 @@ window.MTExtras = (C) => {
       names: S.names, merges: S.merges, manual: C.M().list(), manualDismissed: C.M().dismissed(),
       googlePlaces: Object.fromEntries([...S.gc].map(([id, r]) => { const { photoUris, ...rest } = r; return [id, rest]; })),
       photos: P.items.length ? { name: P.name, items: P.items, v: PHOTO_INDEX_V, fix: P.fix, hide: P.hide } : null,
-      settings: { mapType: C.settings.mapType, autoName: C.settings.autoName, topN: C.settings.topN, tags: C.settings.tags, smooth: C.settings.smooth, theme: C.settings.theme },
+      settings: { mapType: C.settings.mapType, autoName: C.settings.autoName, topN: C.settings.topN, tags: C.settings.tags, smooth: C.settings.smooth, theme: C.settings.theme, dateOrder: C.settings.dateOrder },
       categories: S.cats,
       saved: C.Sv && C.Sv() ? C.Sv().all() : [],
     };
@@ -5443,7 +5451,8 @@ window.MTDateQuery = (function () {
         <div class="seg" id="stheme">${[['auto', '🖥 Follow Windows'], ['light', '☀ Light'], ['dark', '🌙 Dark']].map(([k, n]) => `<button data-theme="${k}" class="${(settings.theme || 'auto') === k ? 'on' : ''}">${n}</button>`).join('')}</div>
         <div class="small muted" style="margin:10px 0 4px">Accent colour (buttons, links and highlights)</div>
         <div class="swatches" id="saccent">${ACCENTS.map(([c, n]) => `<button data-accent="${c}" title="${n}" class="${(settings.accent || '') === c ? 'on' : ''}" style="--sw:${c || '#2563eb'}"></button>`).join('')}<label class="swcustom" title="Pick any colour"><input type="color" id="saccentc" value="${settings.accent && !ACCENTS.some(([c]) => c === settings.accent) ? settings.accent : '#2563eb'}"> Custom</label></div>
-        <div class="small muted" style="margin-top:4px">Changes show straight away and are remembered on this computer.</div></div>`}
+        <div class="small muted" style="margin-top:4px">Changes show straight away and are remembered on this computer.</div></div>
+      <div class="field"><label>Date order</label><div class="seg" id="sdord">${[['uk', 'UK · 29/11/2026'], ['us', 'US · 11/29/2026']].map(([k, n]) => `<button data-dord="${k}" class="${(settings.dateOrder || 'uk') === k ? 'on' : ''}">${n}</button>`).join('')}</div><div class="small muted" style="margin-top:4px">How dates are typed in the date boxes (day first, or month first).</div></div>`}
       ${first ? '' : '<div class="small muted" style="margin:4px 0 2px;font-weight:600;text-transform:uppercase;letter-spacing:.04em">Google (optional)</div>'}
       <div class="note">Your timeline stays on this computer. With a Google Maps Platform API key, MyTimeline looks up names and addresses for your places and can show Google's map. Those requests send Google <b>place IDs</b> (and, for the map, the areas you view), not your timeline file. Results are saved locally so each place is looked up only once.</div>
       <div class="field"><label>Google Maps Platform API key</label><input type="password" id="skey" style="width:100%" value="${esc(settings.ownKey)}" placeholder="${BUILTIN_KEY ? 'Using the key built into this app (leave empty), or paste your own' : 'AIza…'}">
@@ -5463,6 +5472,12 @@ window.MTDateQuery = (function () {
     const upd = () => { if (!S.data) return; const prev = settings.topN; settings.topN = +$('#stop', m).value || 0; const n = G.pending().length; settings.topN = prev; $('#spend', m).textContent = n ? `${n} places still to look up.` : 'All named.'; };
     upd();
     $('#stop', m).oninput = upd;
+    if ($('#sdord', m)) $('#sdord', m).onclick = (e) => {
+      const b = e.target.closest('[data-dord]'); if (!b) return;
+      settings.dateOrder = b.dataset.dord; saveSettings(); SaveFile.changed();
+      m.querySelectorAll('#sdord button').forEach((x) => x.classList.toggle('on', x === b));
+      if (S.data) render(); // date boxes are rebuilt in the new order
+    };
     if ($('#stheme', m)) {
       const mark = () => { m.querySelectorAll('#stheme button').forEach((b) => b.classList.toggle('on', b.dataset.theme === (settings.theme || 'auto'))); m.querySelectorAll('#saccent button').forEach((b) => b.classList.toggle('on', b.dataset.accent === (settings.accent || ''))); };
       $('#stheme', m).onclick = (e) => { const b = e.target.closest('[data-theme]'); if (!b) return; settings.theme = b.dataset.theme; saveSettings(); applyTheme(); if (S.data) render(); mark(); };
@@ -5748,12 +5763,8 @@ window.MTDateQuery = (function () {
   // is shown as three parts of our own. Click a part (or Tab / ← → to it) to highlight it; the mouse wheel and the
   // ↑ ↓ keys change only that part; typing numbers fills it; 📅 opens the usual calendar. The real date input stays
   // underneath, so everything that reads or watches it works as before.
-  const DPARTS = (() => {
-    try {
-      return new Intl.DateTimeFormat(undefined, { day: '2-digit', month: '2-digit', year: 'numeric' }).formatToParts(new Date(2026, 10, 29))
-        .map((p) => (p.type === 'literal' ? { lit: p.value } : /day|month|year/.test(p.type) ? { t: p.type } : null)).filter(Boolean);
-    } catch { return [{ t: 'day' }, { lit: '/' }, { t: 'month' }, { lit: '/' }, { t: 'year' }]; }
-  })();
+  // date order for the date boxes: UK (day first, the default) or US (month first), set in Settings
+  const dparts = () => (settings.dateOrder === 'us' ? ['month', 'day', 'year'] : ['day', 'month', 'year']).flatMap((t, k) => (k ? [{ lit: '/' }, { t }] : [{ t }]));
   const valueDesc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
   const todayIso = () => { const n = new Date(); return new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())).toISOString().slice(0, 10); };
   function stepIso(iso, part, dir) {
@@ -5769,7 +5780,7 @@ window.MTDateQuery = (function () {
     inp.dataset.dbox = '1';
     const box = document.createElement('span');
     box.className = 'dbox'; box.tabIndex = -1;
-    box.innerHTML = DPARTS.map((p) => (p.lit ? `<span class="dlit">${esc(p.lit)}</span>` : `<span class="dseg" data-seg="${p.t}" tabindex="0" title="Click, then scroll or use ↑ ↓"></span>`)).join('') + '<button type="button" class="dcal" tabindex="-1" title="Open the calendar">📅</button>';
+    box.innerHTML = dparts().map((p) => (p.lit ? `<span class="dlit">${esc(p.lit)}</span>` : `<span class="dseg" data-seg="${p.t}" tabindex="0" title="Click, then scroll or use ↑ ↓"></span>`)).join('') + '<button type="button" class="dcal" tabindex="-1" title="Open the calendar">📅</button>';
     inp.parentNode.insertBefore(box, inp);
     box.appendChild(inp);
     inp.classList.add('dhidden'); inp.tabIndex = -1;
