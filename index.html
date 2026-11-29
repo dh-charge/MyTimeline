@@ -1262,6 +1262,17 @@ body.dark .ylab { color: #9aa4b8; }
 .mapclear:hover { background: color-mix(in srgb, var(--accent) 12%, var(--panel, #fff)); }
 .mapclear[hidden] { display: none; }
 #side .daywhere { margin-top: 10px; }
+
+/* date boxes with day / month / year parts you can highlight and scroll */
+.dbox { position: relative; display: inline-flex; align-items: center; gap: 0; border: 1px solid var(--line, #d1d5db); border-radius: 6px; padding: 3px 4px 3px 7px; background: var(--panel, #fff); color: var(--ink, #111); font: inherit; font-variant-numeric: tabular-nums; cursor: default; user-select: none; vertical-align: middle; }
+.dbox:focus-within { border-color: var(--accent, #2563eb); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #2563eb) 25%, transparent); }
+.dbox .dseg { padding: 1px 2px; border-radius: 3px; outline: none; cursor: ns-resize; }
+.dbox .dseg.empty { color: #9ca3af; }
+.dbox .dseg:hover { background: color-mix(in srgb, var(--accent, #2563eb) 10%, transparent); }
+.dbox .dseg.on { background: var(--accent, #2563eb); color: #fff; }
+.dbox .dlit { color: #9ca3af; padding: 0 1px; }
+.dbox .dcal { border: 0; background: none; padding: 0 2px 0 6px; cursor: pointer; font-size: 13px; line-height: 1; }
+.dbox .dhidden { position: absolute; inset: 0; opacity: 0; pointer-events: none; width: 100%; height: 100%; padding: 0; margin: 0; border: 0; }
 </style>
 </head>
 <body>
@@ -1300,7 +1311,7 @@ body.dark .ylab { color: #9aa4b8; }
 </script>
 <div id="app">
   <header>
-    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.45<span class="vdate"> · 29 Nov 01:02</span></span></h1>
+    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.46<span class="vdate"> · 29 Nov 01:14</span></span></h1>
     <div class="search"><input id="q" type="text" placeholder="Search a place, town, country or date…  ( / )" autocomplete="off"></div>
     <button data-go="" title="Overview">🏠<span class="lbl"> Overview</span></button>
     <button id="btnToday">Latest day</button>
@@ -5732,51 +5743,98 @@ window.MTDateQuery = (function () {
   // From / To date pairs (adding or editing an entry, changing a home, job or trip's dates): the To picker opens on
   // the From date and won't go before it, and moving From past To brings To along
   const TO_FROM = { md1: 'md0', pd1: 'pd0' };
-  // Mouse wheel over a date box steps it: the day, month or year, whichever part the pointer is over
-  // (worked out from where the browser puts each part for this computer's date format). Doesn't scroll the page.
-  const dateParts = (() => {
+  // ---- Date boxes you can scroll: day / month / year parts that you click to highlight ----
+  // The browser's own date box doesn't say which part is highlighted, so on a computer with a mouse each date box
+  // is shown as three parts of our own. Click a part (or Tab / ← → to it) to highlight it; the mouse wheel and the
+  // ↑ ↓ keys change only that part; typing numbers fills it; 📅 opens the usual calendar. The real date input stays
+  // underneath, so everything that reads or watches it works as before.
+  const DPARTS = (() => {
     try {
-      const parts = new Intl.DateTimeFormat(undefined, { day: '2-digit', month: '2-digit', year: 'numeric' }).formatToParts(new Date(2026, 10, 29));
-      let i = 0; const out = [];
-      for (const p of parts) { const n = p.value.length; if (p.type === 'day' || p.type === 'month' || p.type === 'year') out.push({ t: p.type, a: i, b: i + n }); i += n; }
-      return { segs: out, len: i };
-    } catch { return { segs: [{ t: 'day', a: 0, b: 2 }, { t: 'month', a: 3, b: 5 }, { t: 'year', a: 6, b: 10 }], len: 10 }; }
+      return new Intl.DateTimeFormat(undefined, { day: '2-digit', month: '2-digit', year: 'numeric' }).formatToParts(new Date(2026, 10, 29))
+        .map((p) => (p.type === 'literal' ? { lit: p.value } : /day|month|year/.test(p.type) ? { t: p.type } : null)).filter(Boolean);
+    } catch { return [{ t: 'day' }, { lit: '/' }, { t: 'month' }, { lit: '/' }, { t: 'year' }]; }
   })();
-  let measureCtx = null;
-  function partAt(inp, clientX) {
-    const r = inp.getBoundingClientRect(), cs = getComputedStyle(inp);
-    const x = clientX - r.left - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.borderLeftWidth || 0);
-    measureCtx = measureCtx || document.createElement('canvas').getContext('2d');
-    measureCtx.font = cs.font;
-    const cw = measureCtx.measureText('0').width || 8;
-    const ch = x / cw; // roughly which character the pointer is over
-    for (const sg of dateParts.segs) if (ch < sg.b + 0.5) return sg.t;
-    return dateParts.segs[dateParts.segs.length - 1].t;
-  }
-  let wheelAcc = 0;
-  document.addEventListener('wheel', (e) => {
-    const inp = e.target;
-    if (!(inp instanceof HTMLInputElement) || inp.type !== 'date' || inp.disabled) return;
-    e.preventDefault();
-    wheelAcc += e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY;
-    if (Math.abs(wheelAcc) < 40) return; // trackpads send many tiny steps
-    const dir = wheelAcc < 0 ? 1 : -1; wheelAcc = 0;
-    const fr = fromFor(inp);
-    const startIso = inp.value || (fr && fr.value) || inp.min || isoDay(Math.floor(Date.now() / DAY));
-    const [y, m, d] = startIso.split('-').map(Number);
-    const part = partAt(inp, e.clientX);
+  const valueDesc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  const todayIso = () => { const n = new Date(); return new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())).toISOString().slice(0, 10); };
+  function stepIso(iso, part, dir) {
+    const [y, m, d] = iso.split('-').map(Number);
     let t;
-    if (part === 'year') { const dim = new Date(Date.UTC(y + dir, m, 0)).getUTCDate(); t = Date.UTC(y + dir, m - 1, Math.min(d, dim)); }
-    else if (part === 'month') { const nm = m - 1 + dir, dim = new Date(Date.UTC(y, nm + 1, 0)).getUTCDate(); t = Date.UTC(y, nm, Math.min(d, dim)); }
-    else t = Date.UTC(y, m - 1, d + (inp.value ? dir : 0));
-    let v = new Date(t).toISOString().slice(0, 10);
-    if (inp.min && v < inp.min) v = inp.min;
-    if (inp.max && v > inp.max) v = inp.max;
-    if (v === inp.value) return;
-    inp.value = v;
-    inp.dispatchEvent(new Event('input', { bubbles: true }));
-    inp.dispatchEvent(new Event('change', { bubbles: true }));
-  }, { passive: false });
+    if (part === 'year') t = Date.UTC(y + dir, m - 1, Math.min(d, new Date(Date.UTC(y + dir, m, 0)).getUTCDate()));
+    else if (part === 'month') { const nm = m - 1 + dir; t = Date.UTC(y, nm, Math.min(d, new Date(Date.UTC(y, nm + 1, 0)).getUTCDate())); }
+    else t = Date.UTC(y, m - 1, d + dir);
+    return new Date(t).toISOString().slice(0, 10);
+  }
+  function enhanceDate(inp) {
+    if (inp.dataset.dbox || matchMedia('(pointer: coarse)').matches) return; // phones keep their own date wheels
+    inp.dataset.dbox = '1';
+    const box = document.createElement('span');
+    box.className = 'dbox'; box.tabIndex = -1;
+    box.innerHTML = DPARTS.map((p) => (p.lit ? `<span class="dlit">${esc(p.lit)}</span>` : `<span class="dseg" data-seg="${p.t}" tabindex="0" title="Click, then scroll or use ↑ ↓"></span>`)).join('') + '<button type="button" class="dcal" tabindex="-1" title="Open the calendar">📅</button>';
+    inp.parentNode.insertBefore(box, inp);
+    box.appendChild(inp);
+    inp.classList.add('dhidden'); inp.tabIndex = -1;
+    const segs = [...box.querySelectorAll('.dseg')];
+    let cur = null, typed = '';
+    const show = () => {
+      const v = valueDesc.get.call(inp), [y, m, d] = v ? v.split('-') : [];
+      for (const sg of segs) { const t = sg.dataset.seg; sg.textContent = v ? (t === 'year' ? y : t === 'month' ? m : d) : t === 'year' ? 'yyyy' : t === 'month' ? 'mm' : 'dd'; sg.classList.toggle('empty', !v); }
+    };
+    // code that sets .value on the input (pre-filling, the To-after-From rules) updates the parts too
+    Object.defineProperty(inp, 'value', { configurable: true, get() { return valueDesc.get.call(this); }, set(v) { valueDesc.set.call(this, v); show(); } });
+    const pick = (sg) => { cur = sg ? sg.dataset.seg : null; typed = ''; segs.forEach((x) => x.classList.toggle('on', x === sg)); if (sg && document.activeElement !== sg) sg.focus({ preventScroll: true }); };
+    const commit = (v) => {
+      if (inp.min && v < inp.min) v = inp.min;
+      if (inp.max && v > inp.max) v = inp.max;
+      if (v === valueDesc.get.call(inp)) return;
+      inp.value = v;
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const start = () => { if (TO_FROM[inp.id]) primeTo(inp); const fr = fromFor(inp); return valueDesc.get.call(inp) || (fr && fr.value) || inp.min || todayIso(); };
+    const step = (dir) => { if (!cur) return; const had = valueDesc.get.call(inp); const base = start(); commit(had ? stepIso(base, cur, dir) : base); };
+    box.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.dcal')) return;
+      e.preventDefault();
+      if (TO_FROM[inp.id]) primeTo(inp);
+      pick(e.target.closest('.dseg') || segs.find((x) => x.dataset.seg === cur) || segs[0]);
+    });
+    box.querySelector('.dcal').onclick = (e) => { e.preventDefault(); if (TO_FROM[inp.id]) primeTo(inp); try { inp.showPicker(); } catch { inp.focus(); } };
+    // the wheel changes the highlighted part only (or, if none is highlighted yet, the part under the pointer, which then stays highlighted)
+    box.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      if (!cur) pick(e.target.closest('.dseg') || segs[0]);
+      box.acc = (box.acc || 0) + (e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY);
+      if (Math.abs(box.acc) < 40) return; // trackpads send many tiny steps
+      const dir = box.acc < 0 ? 1 : -1; box.acc = 0;
+      step(dir);
+    }, { passive: false });
+    box.addEventListener('focusin', (e) => { const sg = e.target.closest('.dseg'); if (sg && cur !== sg.dataset.seg) pick(sg); });
+    box.addEventListener('focusout', () => setTimeout(() => { if (!box.contains(document.activeElement)) { segs.forEach((x) => x.classList.remove('on')); cur = null; typed = ''; } }, 0));
+    box.addEventListener('keydown', (e) => {
+      const sg = e.target.closest('.dseg'); if (!sg) return;
+      const k = segs.indexOf(sg);
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); step(e.key === 'ArrowUp' ? 1 : -1); }
+      else if (e.key === 'ArrowLeft' && k > 0) { e.preventDefault(); pick(segs[k - 1]); }
+      else if ((e.key === 'ArrowRight' || e.key === '/' || e.key === '-') && k < segs.length - 1) { e.preventDefault(); pick(segs[k + 1]); }
+      else if (/^\d$/.test(e.key)) {
+        e.preventDefault();
+        typed += e.key;
+        const n = cur === 'year' ? 4 : 2, [y, m, d] = start().split('-');
+        const val = +typed;
+        let ny = +y, nm = +m, nd = +d;
+        if (cur === 'year') { if (typed.length < 4) { sg.textContent = typed.padStart(4, '·'); return; } ny = val; }
+        else if (cur === 'month') { if (typed.length < n && val <= 1) { sg.textContent = typed; return; } nm = Math.min(12, Math.max(1, val)); }
+        else { if (typed.length < n && val <= 3) { sg.textContent = typed; return; } nd = Math.max(1, val); }
+        nd = Math.min(nd, new Date(Date.UTC(ny, nm, 0)).getUTCDate());
+        commit(new Date(Date.UTC(ny, nm - 1, nd)).toISOString().slice(0, 10)); show();
+        typed = ''; if (k < segs.length - 1) pick(segs[k + 1]);
+      } else if (e.key === 'Enter') { e.preventDefault(); inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); }
+    });
+    inp.addEventListener('change', show);
+    show();
+  }
+  new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches && n.matches('input[type=date]')) enhanceDate(n); else if (n.querySelectorAll) n.querySelectorAll('input[type=date]').forEach(enhanceDate); } })
+    .observe(document.documentElement, { childList: true, subtree: true });
   const fromFor = (el) => el && el.id && TO_FROM[el.id] ? document.getElementById(TO_FROM[el.id]) : null;
   const primeTo = (to) => { const fr = fromFor(to); if (!fr || !fr.value) return; to.min = fr.value; if (!to.value || to.value < fr.value) to.value = fr.value; };
   for (const ev of ['pointerdown', 'focusin']) document.addEventListener(ev, (e) => { if (e.target && e.target.id && TO_FROM[e.target.id]) primeTo(e.target); }, true);
