@@ -1279,6 +1279,14 @@ body.dark .ylab { color: #9aa4b8; }
 .molab:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--ink); }
 .molab.on { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); }
 body.dark .molab { color: #9aa4b8; }
+
+/* a yearly life event: the chosen year, then every other year */
+.lifeyear { border: 1px solid var(--line, #e5e7eb); border-radius: 10px; padding: 4px 12px 10px; margin: 6px 0 4px; }
+.lifeyear h3 { margin-top: 8px; }
+.lifewhere { margin: 6px 0; }
+.lythumbs { display: flex; gap: 4px; margin-top: 5px; }
+.lythumb { width: 44px; height: 44px; object-fit: cover; border-radius: 5px; background: #eef0f3; }
+body.dark .lythumb { background: #1c2638; }
 </style>
 </head>
 <body>
@@ -1317,7 +1325,7 @@ body.dark .molab { color: #9aa4b8; }
 </script>
 <div id="app">
   <header>
-    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.51<span class="vdate"> · 29 Nov 02:56</span></span></h1>
+    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.52<span class="vdate"> · 29 Nov 03:15</span></span></h1>
     <div class="search"><input id="q" type="text" placeholder="Search a place, town, country or date…  ( / )" autocomplete="off"></div>
     <button data-go="" title="Overview">🏠<span class="lbl"> Overview</span></button>
     <button id="btnToday">Latest day</button>
@@ -2054,7 +2062,7 @@ window.MTExtras = (C) => {
     const dc = C.daysWithData();
     const rows = [];
     const M = C.M();
-    for (const { e, n } of M.lifeToday(Date.UTC(now.getFullYear(), m, dd) / DAY)) rows.push(`<div class="row" data-go="manual/${e.id}"><span class="otd-year life">${M.icon(e)}</span><div class="main"><div class="t"><b>${esc(e.title)}</b></div><div class="s">${e.yearly ? M.annivText(e, n) + ' today' : n + ' year' + (n > 1 ? 's' : '') + ' ago today'} · ${new Date(e.d0 * DAY).getUTCFullYear()}</div></div></div>`);
+    for (const { e, n } of M.lifeToday(Date.UTC(now.getFullYear(), m, dd) / DAY)) rows.push(`<div class="row" data-go="manual/${e.id}${e.yearly ? '/' + Date.UTC(now.getFullYear(), m, dd) / DAY : ''}"><span class="otd-year life">${M.icon(e)}</span><div class="main"><div class="t"><b>${esc(e.title)}</b></div><div class="s">${e.yearly ? M.annivText(e, n) + ' today' : n + ' year' + (n > 1 ? 's' : '') + ' ago today'} · ${new Date(e.d0 * DAY).getUTCFullYear()}</div></div></div>`);
     for (let y = now.getFullYear() - 1; y >= new Date(S.d0 * DAY).getUTCFullYear(); y--) {
       const d = Date.UTC(y, m, dd) / DAY;
       if (!dc.has(d) && !photosInDay(d).length) continue;
@@ -3131,7 +3139,7 @@ window.MTManual = function (C) {
     for (const e of list) {
       if (e.kind === 'life') {
         const k = kindOf(e), lf = lifeOf(e);
-        const mk = (d, rep, n) => parts.push(`<div class="lifemk${rep ? ' rep' : ''}" data-go="manual/${e.id}" style="left:${x(d) - 10}px;top:${LANE.life}px;--mc:${k[1]}" title="${esc(lf[0] + ' ' + e.title)} · ${C.fmtDay(d)}${n ? ' · ' + annivText(e, n) : ''}">${lf[0]}</div>`);
+        const mk = (d, rep, n) => parts.push(`<div class="lifemk${rep ? ' rep' : ''}" data-go="manual/${e.id}${e.yearly ? '/' + d : ''}" style="left:${x(d) - 10}px;top:${LANE.life}px;--mc:${k[1]}" title="${esc(lf[0] + ' ' + e.title)} · ${C.fmtDay(d)}${n ? ' · ' + annivText(e, n) : ''}">${lf[0]}</div>`);
         if (e.d1 > e.d0 && !e.yearly) { const l = x(e.d0); parts.push(`<div class="bar manual" data-go="manual/${e.id}" data-d0="${e.d0}" data-d1="${e.d1}" style="left:${l}px;width:${Math.max(4, x(e.d1 + 1) - l)}px;top:${LANE.life}px;--mc:${k[1]}" title="${esc(e.title)} · ${dates(e)}">${esc(lf[0] + ' ' + e.title)}</div>`); continue; }
         if (e.d0 >= s0 && e.d0 <= s1) mk(e.d0, false, 0);
         if (e.yearly && s0 != null) {
@@ -3157,9 +3165,11 @@ window.MTManual = function (C) {
 
 
   // ---------- detail view ----------
-  function view(id) {
+  function view(arg) {
+    const [id, dArg] = String(arg).split('/');
     const e = byId(id);
     if (!e) return C.go('');
+    if (e.kind === 'life' && e.yearly) return viewYearly(e, dArg === undefined || dArg === '' ? null : +dArg);
     const k = kindOf(e);
     const dc = C.daysWithData();
     const tracked = [];
@@ -3190,6 +3200,64 @@ window.MTManual = function (C) {
     if (ll.length) C.fit(ll, 13);
     S.sel = [e.d0, e.d1];
     C.revealInStrip(e.d0, e.d1);
+  }
+  // ---------- a life event remembered every year ----------
+  // The chosen year first (where you were and that day's photos), then every other year in date order.
+  const today = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / DAY);
+  function occurrences(e) {
+    const [m, dd] = md(e.d0), out = [e.d0];
+    const end = Math.max(today(), (C.daysWithData && Math.max(0, ...C.daysWithData().keys())) || 0);
+    for (let y = new Date(e.d0 * DAY).getUTCFullYear() + 1; ; y++) { const d = Date.UTC(y, m, dd) / DAY; if (d > end) break; out.push(d); }
+    return out;
+  }
+  function dayInfo(d) {
+    const vs = C.visitsInDays(d, d), by = new Map();
+    for (const v of vs) { const ms = Math.min(v.e, (d + 1) * DAY) - Math.max(v.s, d * DAY); by.set(v.p, (by.get(v.p) || 0) + Math.max(1, ms)); }
+    const top = [...by.entries()].sort((a, b) => b[1] - a[1]);
+    const name = (p) => { const n = C.visitName(vs.find((v) => v.p === p)); const t = S.info && S.info[p] && S.info[p].town; return t && n !== t && !String(n).includes(t) ? n + ', ' + t : n; };
+    const photos = C.X().photosBetween(d * DAY, (d + 1) * DAY);
+    let where = top.length ? name(top[0][0]) : '';
+    if (!where) { const g = photos.find((x) => x.g); const i = g && S.geo ? S.geo(g.g[0], g.g[1]) : null; if (i && i.town) where = i.town + ' (from your photos)'; }
+    return { d, vs, top, photos, where, more: top.length - 1 };
+  }
+  function viewYearly(e, dSel) {
+    const k = kindOf(e), occ = occurrences(e);
+    const t = today();
+    if (dSel == null || !occ.includes(dSel)) dSel = occ.filter((d) => d <= t).pop() ?? occ[0]; // default: the latest one so far
+    const label = (d) => (d === e.d0 ? (e.life === 'birthday' || e.life === 'baby' ? 'Born' : 'The day itself') : annivText(e, yearsOn(e, d)));
+    const yr = (d) => new Date(d * DAY).getUTCFullYear();
+    const cur = dayInfo(dSel);
+    let h = `<div class="view">${C.backBar()}<span class="pill" style="background:${k[1]}">${lifeOf(e)[0] + ' ' + lifeOf(e)[1]} · added by you</span><h2>${esc(e.title)}</h2>`;
+    h += `<div class="sub">${C.fmtDayLong(e.d0)}${placeText(e) ? '<br>' + esc(placeText(e)) : ''}</div>`;
+    { const [m, dd] = md(e.d0); let y = new Date(t * DAY).getUTCFullYear(); let nx = Date.UTC(y, m, dd) / DAY; if (nx < t) nx = Date.UTC(++y, m, dd) / DAY; const n = yearsOn(e, nx);
+      h += `<div class="note">🔁 Remembered every year${n ? `. Next: <b>${C.fmtDayLong(nx)}</b>${nx === t ? ' (today!)' : ''}, ${annivText(e, n)}` : ''}.</div>`; }
+    if (e.note) h += `<div class="note">${esc(e.note).replace(/\n/g, '<br>')}</div>`;
+    h += `<div style="display:flex;gap:8px;margin:8px 0"><button data-act="m-edit" data-id="${e.id}">Edit</button><button data-act="m-del" data-id="${e.id}">Delete</button></div>`;
+    h += `<div class="lifeyear"><h3>${yr(dSel)} · ${label(dSel)}</h3><div class="sub">${C.fmtDayLong(dSel)}${dSel > t ? ' (coming up)' : ''}</div>`;
+    h += cur.where ? `<div class="lifewhere">📍 <b>${esc(cur.where)}</b>${cur.more > 0 ? ` <span class="small muted">and ${cur.more} other place${cur.more === 1 ? '' : 's'}</span>` : ''} · <button class="link" data-go="day/${C.isoDay(dSel)}">Open the day</button></div>` : `<div class="small muted">No location history that day.</div>`;
+    h += C.X().galleryHtml(cur.photos, 'Photos from that day');
+    h += `</div>`;
+    const others = occ.filter((d) => d !== dSel);
+    if (others.length) {
+      h += `<h3>Every other year</h3><div class="list lifeyears">`;
+      for (const d of others) {
+        const i = dayInfo(d), ph = i.photos.filter((x) => x.kind === 'img' || x.kind === 'vid');
+        const thumbs = ph.slice(0, 5).map((x) => `<img class="lythumb" data-pthumb="${esc(x.path)}"${x.kind === 'vid' ? ' data-vid="1"' : ''} alt="" loading="lazy">`).join('');
+        h += `<div class="row" data-go="manual/${e.id}/${d}"><div class="main"><div class="t"><b>${yr(d)}</b> · ${label(d)}${d > t ? ' (coming up)' : ''}</div><div class="s">${esc(C.fmtDayLong(d))}${i.where ? ' · 📍 ' + esc(i.where) : ' · no location history'}${i.photos.length ? ` · 📷 ${i.photos.length}` : ''}</div>${thumbs ? `<div class="lythumbs">${thumbs}</div>` : ''}</div></div>`;
+      }
+      h += `</div>`;
+    }
+    h += `</div>`;
+    C.side().innerHTML = h;
+    C.clearMap();
+    const ll = [];
+    for (const [p] of cur.top) { const v = cur.vs.find((q) => q.p === p); const at = C.visitLL(v); L.circleMarker(at, { radius: 7, color: '#fff', weight: 2, fillColor: k[1], fillOpacity: 0.9 }).bindTooltip(esc(C.visitName(v))).on('click', () => C.go('day/' + C.isoDay(dSel))).addTo(C.layer()); ll.push(at); }
+    if (e.lat != null) { pin(e).addTo(C.layer()); if (!ll.length) ll.push([e.lat, e.lng]); }
+    C.X().photoMarkers(cur.photos);
+    for (const x of cur.photos) if (x.g) ll.push(x.g);
+    if (ll.length) C.fit(ll, 13);
+    S.sel = [dSel, dSel];
+    C.revealInStrip(dSel, dSel);
   }
   const pin = (e) => L.marker([e.lat, e.lng], { icon: L.divIcon({ className: '', html: `<div class="mpin${e.kind === 'life' ? ' life' : ''}" style="--mc:${kindOf(e)[1]}">${icon(e)}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] }) })
     .bindTooltip(esc(e.title), { direction: 'right', offset: [12, 0] }).on('click', () => C.go('manual/' + e.id));
@@ -6234,7 +6302,7 @@ window.MTDateQuery = (function () {
       map: () => map, layer: () => layer, clearMap, render, go, side, backBar, rowHtml, placeName, periodTitle, where,
       visitsInDays, routeInRange, visitLL, placeKey, visitName, daysWithData, fmtDay, fmtDayLong, fmtMonth, fmtTime, isoDay, fileBase: () => fileBase(), M: () => M, Sv: () => Sv });
     M = MTManual({ homesChain: (k) => homesChain(k), periodTitle, S, DB, esc, DAY, fold, settings, G, modal, go, render, side, backBar, rowHtml, clearMap, fit, revealInStrip, daysWithData,
-      fmtDay, fmtDayLong, fmtSpan, isoDay, dayFromIso, X: () => X, map: () => map, layer: () => layer });
+      fmtDay, fmtDayLong, fmtSpan, isoDay, dayFromIso, visitsInDays, visitName, visitLL, X: () => X, map: () => map, layer: () => layer });
     Sv = MTSaved({ S, DB, esc, settings, saveSettings, go, km, fold, G, backBar, side, clearMap, fit, map: () => map, setBase: () => setBase(), redrawMap: () => { setBase(); Sv.draw(); } });
     wireStrip();
     wireTouch();
