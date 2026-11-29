@@ -1325,7 +1325,7 @@ body.dark .lythumb { background: #1c2638; }
 </script>
 <div id="app">
   <header>
-    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.52<span class="vdate"> · 29 Nov 03:15</span></span></h1>
+    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.53<span class="vdate"> · 29 Nov 23:44</span></span></h1>
     <div class="search"><input id="q" type="text" placeholder="Search a place, town, country or date…  ( / )" autocomplete="off"></div>
     <button data-go="" title="Overview">🏠<span class="lbl"> Overview</span></button>
     <button id="btnToday">Latest day</button>
@@ -4425,6 +4425,10 @@ window.MTDateQuery = (function () {
     map.createPane('tags').style.zIndex = 620;
     tagLayer = L.layerGroup().addTo(map);
     let tgT; map.on('moveend zoomend', () => { clearTimeout(tgT); tgT = setTimeout(drawTags, 150); });
+    // the overview (no date picked): zoomed in on an area, every place you've ever been there shows as a small grey dot
+    map.createPane('ever').style.zIndex = 390;
+    everLayer = L.layerGroup().addTo(map);
+    let evT; map.on('moveend zoomend', () => { clearTimeout(evT); evT = setTimeout(drawEver, 120); });
     mapControls();
     setBase();
   }
@@ -4605,7 +4609,30 @@ window.MTDateQuery = (function () {
   // ---- name tags for known hotspots, de-cluttered by screen space; more appear as you zoom in ----
   let tagLayer, tagCands = new Map();
   settings.tags = settings.tags !== false;
-  function clearMap() { layer.clearLayers(); tagCands = new Map(); }
+  function clearMap() { layer.clearLayers(); tagCands = new Map(); everOn = false; if (everLayer) everLayer.clearLayers(); }
+  let everLayer = null, everOn = false, everKey = '';
+  const EVER_ZOOM = 11, EVER_MAX = 2500;
+  function placeVisitCounts() {
+    const vs = S.data.visits;
+    if (S.placeN && S.placeN.of === vs && S.placeN.len === vs.length) return S.placeN.n;
+    const n = new Uint32Array(S.data.places.length);
+    for (const v of vs) if (!v.dup && v.p < n.length) n[v.p]++;
+    S.placeN = { of: vs, len: vs.length, n };
+    return n;
+  }
+  function drawEver() {
+    if (!everLayer) return;
+    if (!everOn || !S.data || map.getZoom() < EVER_ZOOM) { if (everKey) { everLayer.clearLayers(); everKey = ''; } return; }
+    const b = map.getBounds().pad(0.25), key = b.toBBoxString() + '|' + map.getZoom();
+    if (key === everKey) return;
+    everKey = key;
+    everLayer.clearLayers();
+    const n = placeVisitCounts(), pls = S.data.places, idx = [];
+    for (let i = 0; i < pls.length; i++) if (n[i] && b.contains([pls[i].lat, pls[i].lng])) idx.push(i);
+    if (idx.length > EVER_MAX) idx.sort((a, c) => n[c] - n[a]).length = EVER_MAX;
+    for (const i of idx) L.circleMarker([pls[i].lat, pls[i].lng], { pane: 'ever', radius: 4, color: '#fff', weight: 1, fillColor: '#8b95a5', fillOpacity: 0.85, className: 'everdot' })
+      .bindTooltip(`${esc(placeName(i))} · ${n[i]} visit${n[i] === 1 ? '' : 's'}`).on('click', () => go('place/' + i)).addTo(everLayer);
+  }
   const isNamed = (p) => { const pl = S.data.places[p]; return !!(S.names['p:' + (pl.id || p)] || (gOf(p) && gOf(p).displayName)); };
   function keyPlaces() {
     if (S.keyPlacesFor === S.A) return S.keyPlaces;
@@ -5077,6 +5104,7 @@ window.MTDateQuery = (function () {
     for (const t of A.trips) if (S.cats[t.cat]) { const pl = D.places[t.main]; ll.push([pl.lat, pl.lng]); }
     fit(ll, 8);
     S.sel = null;
+    everOn = true; everKey = ''; drawEver();
   }
 
   function placesTable(vs, limit = 25) {
@@ -6373,7 +6401,7 @@ window.MTDateQuery = (function () {
     if (!DEMO) G.autoName();
     if (!DEMO && !appTitle() && !LS.getItem('mt.askedTitle')) setTimeout(() => { if (!document.getElementById('modal')) askTitle(); }, 800);
   }
-  window.MT = { addTagAt: (...a) => addTagAt(...a), drawTags: () => drawTags(), demo: DEMO, startDemo, exitDemo, about: () => showWelcome(true, null, true), SaveFile, S, G, go, settings, get X() { return X; }, get M() { return M; }, get Sv() { return Sv; }, get map() { return map; } };
+  window.MT = { addTagAt: (...a) => addTagAt(...a), drawTags: () => drawTags(), demo: DEMO, startDemo, exitDemo, about: () => showWelcome(true, null, true), SaveFile, S, G, go, settings, get X() { return X; }, get M() { return M; }, get Sv() { return Sv; }, get map() { return map; }, everDots: () => (everLayer ? everLayer.getLayers() : []) };
   boot();
 })();
 </script>
