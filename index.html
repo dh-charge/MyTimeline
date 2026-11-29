@@ -1273,6 +1273,12 @@ body.dark .ylab { color: #9aa4b8; }
 .dbox .dlit { color: #9ca3af; padding: 0 1px; }
 .dbox .dcal { border: 0; background: none; padding: 0 2px 0 6px; cursor: pointer; font-size: 13px; line-height: 1; }
 .dbox .dhidden { position: absolute; inset: 0; opacity: 0; pointer-events: none; width: 100%; height: 100%; padding: 0; margin: 0; border: 0; }
+
+/* clickable months along the top of the timeline when zoomed in */
+.molab { position: absolute; top: 0; height: 17px; line-height: 17px; padding-left: 4px; font-size: 11.5px; font-weight: 600; color: #6b7385; cursor: pointer; border-radius: 4px; white-space: nowrap; overflow: hidden; z-index: 2; box-sizing: border-box; border-left: 1px solid var(--line); }
+.molab:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--ink); }
+.molab.on { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); }
+body.dark .molab { color: #9aa4b8; }
 </style>
 </head>
 <body>
@@ -1311,7 +1317,7 @@ body.dark .ylab { color: #9aa4b8; }
 </script>
 <div id="app">
   <header>
-    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.47<span class="vdate"> · 29 Nov 01:24</span></span></h1>
+    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.48<span class="vdate"> · 29 Nov 02:25</span></span></h1>
     <div class="search"><input id="q" type="text" placeholder="Search a place, town, country or date…  ( / )" autocomplete="off"></div>
     <button data-go="" title="Overview">🏠<span class="lbl"> Overview</span></button>
     <button id="btnToday">Latest day</button>
@@ -4820,8 +4826,21 @@ window.MTDateQuery = (function () {
       if (dy >= d0) parts.push(`<div class="yr" style="left:${x(dy)}px"></div>`);
       // the year's label: click anywhere along the top of a year to pick it
       const ya = Math.max(dy, d0), yb = Math.min(Date.UTC(y + 1, 0, 1) / DAY, d1);
-      if (yb > ya) parts.push(`<div class="ylab${S.yearSel && S.yearSel[0] === dy ? ' on' : ''}" data-go="year/${y}" title="Show ${y}: its homes, jobs and trips" style="left:${x(ya)}px;width:${(yb - ya) * ppd}px">${dy >= d0 && y % step === 0 ? (ppd * 365 < 42 ? "'" + String(y).slice(2) : y) : ''}</div>`);
-      if (ppd * 30 > 34) for (let m = 1; m < 12; m++) { const dm = Date.UTC(y, m, 1) / DAY; if (dm > d0 && dm < d1) parts.push(`<div class="mo" style="left:${x(dm)}px"><span class="small muted" style="padding-left:2px">${ppd * 30 > 60 ? MONTHS[m] : ''}</span></div>`); }
+      // zoomed in far enough to name the months: the year label takes just its own width and each month gets a label you can click
+      const showMonths = ppd * 30 > 60, YW = 46;
+      const ylW = showMonths && dy >= d0 ? Math.min(YW, (yb - ya) * ppd) : (yb - ya) * ppd;
+      const yOn = S.yearSel && S.yearSel[0] === dy && S.selKind !== 'month';
+      if (yb > ya) parts.push(`<div class="ylab${yOn ? ' on' : ''}" data-go="year/${y}" title="Show ${y}: its homes, jobs and trips" style="left:${x(ya)}px;width:${ylW}px">${dy >= d0 && y % step === 0 ? (ppd * 365 < 42 ? "'" + String(y).slice(2) : y) : ''}</div>`);
+      if (ppd * 30 > 34) for (let m = 1; m < 12; m++) { const dm = Date.UTC(y, m, 1) / DAY; if (dm > d0 && dm < d1) parts.push(`<div class="mo" style="left:${x(dm)}px"></div>`); }
+      if (showMonths) for (let m = 0; m < 12; m++) {
+        const a = Math.max(Date.UTC(y, m, 1) / DAY, d0), b2 = Math.min(Date.UTC(y, m + 1, 1) / DAY, d1);
+        if (b2 <= a) continue;
+        const off = m === 0 && dy >= d0 ? YW : 0, w = (b2 - a) * ppd - off;
+        if (w < 14) continue;
+        const key = y + '-' + String(m + 1).padStart(2, '0');
+        const on = S.selKind === 'month' && S.yearSel && S.yearSel[0] === Date.UTC(y, m, 1) / DAY;
+        parts.push(`<div class="molab${on ? ' on' : ''}" data-go="month/${key}" title="Show ${MONTHS[m]} ${y}: its trips, places and photos" style="left:${x(a) + off}px;width:${w}px">${MONTHS[m]}</div>`);
+      }
     }
     const bar = (cls, kind, item, top, label) => {
       const l = x(item.d0), w = Math.max(3, (item.d1 - item.d0 + 1) * ppd);
@@ -5212,6 +5231,22 @@ window.MTDateQuery = (function () {
     for (const h of homes) add(h.p, { r: 10, c: color.home, tip: esc(periodTitle('home', h)) + ' · ' + when(h) });
     fit(ll, 12);
   }
+  function viewMonth(arg) {
+    const [y, m] = String(arg || '').split('-').map(Number);
+    if (!(y > 1900 && y < 3000 && m >= 1 && m <= 12)) return viewOverview();
+    const d0 = Date.UTC(y, m - 1, 1) / DAY, d1 = Date.UTC(y, m, 0) / DAY;
+    viewDates(d0, d1);
+    S.yearSel = [d0, d1]; S.selKind = 'month';
+    const v = side().querySelector('.view');
+    const pill = v.querySelector('.pill'); if (pill) pill.textContent = '📅 Month';
+    const h2 = v.querySelector('h2');
+    const key = (yy, mm) => { const t = new Date(Date.UTC(yy, mm - 1, 1)); return [t.getUTCFullYear() + '-' + String(t.getUTCMonth() + 1).padStart(2, '0'), MONTHS[t.getUTCMonth()] + ' ' + t.getUTCFullYear()]; };
+    const [pk, pn] = key(y, m - 1), [nk, nn] = key(y, m + 1);
+    if (h2) { h2.textContent = MONTHS[m - 1] + ' ' + y; h2.insertAdjacentHTML('beforebegin', `<div class="daynav small yearnav"><button class="link" data-go="month/${pk}">‹ ${pn}</button><button class="link" data-go="year/${y}" style="flex:1">All of ${y}</button><button class="link" data-go="month/${nk}">${nn} ›</button></div>`); }
+    // the map keeps that month's places (from Dates) and adds its trips on top, all in view
+    const trips = S.A.trips.filter((t) => t.d1 >= d0 && t.d0 <= d1 && S.cats[t.cat]);
+    for (const t of trips) dot(t.main, { r: 8, c: color[t.cat], w: 2, op: 1, tip: esc(periodTitle('trip', t)) + ' · ' + fmtDay(t.d0) + (t.d1 > t.d0 ? ' – ' + fmtDay(t.d1) : '') });
+  }
   function viewDay(d) {
     if (!isFinite(d)) d = S.d1;
     const vs = visitsInDays(d, d);
@@ -5350,7 +5385,7 @@ window.MTDateQuery = (function () {
     document.querySelector('main').classList.remove('wide');
     const [kind, arg] = decodeURIComponent(location.hash.replace(/^#\/?/, '')).split(/\/(.*)/s);
     document.querySelector('main').classList.toggle('full', kind === 'suggest');
-    S.yearSel = null;
+    S.yearSel = null; S.selKind = null;
     if (kind === 'home' || kind === 'work' || kind === 'trip') viewPeriod(kind, +arg);
     else if (kind === 'place') viewPlace(+arg);
     else if (kind === 'day') viewDay(dayFromIso(arg));
@@ -5358,6 +5393,7 @@ window.MTDateQuery = (function () {
     else if (kind === 'search') viewSearch(arg);
     else if (kind === 'dates') { const [a, b] = arg.split('/'); viewDates(dayFromIso(a), dayFromIso(b || a)); }
     else if (kind === 'year') viewYear(+arg);
+    else if (kind === 'month') viewMonth(arg);
     else if (kind === 'stats') X.viewStats();
     else if (kind === 'manual') M.view(arg);
     else if (kind === 'suggest') M.viewSuggest();
