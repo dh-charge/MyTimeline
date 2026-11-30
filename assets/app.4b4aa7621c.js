@@ -690,7 +690,7 @@
   settings.tags = settings.tags !== false;
   function clearMap() { layer.clearLayers(); tagCands = new Map(); everOn = false; if (everLayer) everLayer.clearLayers(); }
   let everLayer = null, everOn = false, everKey = '';
-  const EVER_ZOOM = 11, EVER_MAX = 2500;
+  const EVER_ZOOM = 9, EVER_MAX = 3000; // from about county level in
   function placeVisitCounts() {
     const vs = S.data.visits;
     if (S.placeN && S.placeN.of === vs && S.placeN.len === vs.length) return S.placeN.n;
@@ -709,7 +709,7 @@
     const n = placeVisitCounts(), pls = S.data.places, idx = [];
     for (let i = 0; i < pls.length; i++) if (n[i] && b.contains([pls[i].lat, pls[i].lng])) idx.push(i);
     if (idx.length > EVER_MAX) idx.sort((a, c) => n[c] - n[a]).length = EVER_MAX;
-    for (const i of idx) L.circleMarker([pls[i].lat, pls[i].lng], { pane: 'ever', radius: 4, color: '#fff', weight: 1, fillColor: '#8b95a5', fillOpacity: 0.85, className: 'everdot' })
+    for (const i of idx) L.circleMarker([pls[i].lat, pls[i].lng], { pane: 'ever', radius: 4.5, color: '#fff', weight: 1, fillColor: '#6b7280', fillOpacity: 0.9, className: 'everdot' })
       .bindTooltip(`${esc(placeName(i))} · ${n[i]} visit${n[i] === 1 ? '' : 's'}`).on('click', () => go('place/' + i)).addTo(everLayer);
   }
   const isNamed = (p) => { const pl = S.data.places[p]; return !!(S.names['p:' + (pl.id || p)] || (gOf(p) && gOf(p).displayName)); };
