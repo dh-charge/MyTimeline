@@ -709,8 +709,8 @@
     const n = placeVisitCounts(), pls = S.data.places, idx = [];
     for (let i = 0; i < pls.length; i++) if (n[i] && b.contains([pls[i].lat, pls[i].lng])) idx.push(i);
     if (idx.length > EVER_MAX) idx.sort((a, c) => n[c] - n[a]).length = EVER_MAX;
-    for (const i of idx) L.circleMarker([pls[i].lat, pls[i].lng], { pane: 'ever', radius: 4.5, color: '#fff', weight: 1, fillColor: '#6b7280', fillOpacity: 0.9, className: 'everdot' })
-      .bindTooltip(`${esc(placeName(i))} · ${n[i]} visit${n[i] === 1 ? '' : 's'}`).on('click', () => go('place/' + i)).addTo(everLayer);
+    for (const i of idx) L.circleMarker([pls[i].lat, pls[i].lng], { radius: 4.5, color: '#fff', weight: 1, fillColor: '#6b7280', fillOpacity: 0.9, className: 'everdot' })
+      .bindTooltip(`${esc(placeName(i))} · ${n[i]} visit${n[i] === 1 ? '' : 's'}`).on('click', () => go('place/' + i)).addTo(everLayer).bringToBack();
   }
   const isNamed = (p) => { const pl = S.data.places[p]; return !!(S.names['p:' + (pl.id || p)] || (gOf(p) && gOf(p).displayName)); };
   function keyPlaces() {
