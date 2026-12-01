@@ -1103,6 +1103,252 @@
     if (a < sc.scrollLeft || b > sc.scrollLeft + sc.clientWidth) sc.scrollLeft = (a + b) / 2 - sc.clientWidth / 2;
   }
 
+  // ---------------- questions in the search box ----------------
+  // "last visit to Bristol", "how many holidays in 2025", "nights away this year"… (read by MTAsk in ask.js).
+  // Answered here from the timeline on this device; nothing is sent anywhere.
+  const todayDay = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / DAY);
+  const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many || one + 's'}`;
+  function agoText(d) {
+    const n = todayDay() - d;
+    if (n <= 0) return 'today';
+    if (n === 1) return 'yesterday';
+    if (n < 45) return n + ' days ago';
+    if (n < 600) return Math.round(n / 30.44) + ' months ago';
+    const y = n / 365.25;
+    return (y < 10 ? Math.round(y * 2) / 2 : Math.round(y)) + ' years ago';
+  }
+  const hoursText = (ms) => { const h = ms / 3600000; return h < 1 ? Math.round(ms / 60000) + ' min' : h < 48 ? (Math.round(h * 10) / 10).toLocaleString() + ' hours' : Math.round(h).toLocaleString() + ' hours'; };
+  const tripDates = (t) => (t.d1 > t.d0 ? `${fmtDay(t.d0)} – ${fmtDay(t.d1)}` : fmtDay(t.d0));
+
+  // the place a question names: a town, region or country (every place there), else places whose name or address match
+  function askPlace(text) {
+    const t = fold(text).trim();
+    if (!t) return null;
+    const live = (p) => !S.mergedInto.has(p) && S.A.stats[p] && S.A.stats[p].n;
+    // "home" and "work": every home or workplace the app found (and the places right next to them)
+    const hw = /^(my )?(home|house|flat|apartment)s?$/.test(t) ? ['home', S.A.homes] : /^(my )?(work|job|office|workplace)s?$/.test(t) ? ['work', S.A.works] : /^(school|uni|university|college)$/.test(t) ? ['school', S.A.works.filter(isSchool)] : null;
+    if (hw && hw[1].length) {
+      const locs = new Set(hw[1].map((x) => S.A.loc[x.p]));
+      const ps = []; S.data.places.forEach((_, p) => { if (live(p) && locs.has(S.A.loc[p])) ps.push(p); });
+      return { ps: new Set(ps), label: hw[0], at: true, sub: hw[1].length > 1 ? `${hw[1].length} ${hw[0] === 'home' ? 'homes' : 'places'}` : periodTitle(hw[0] === 'home' ? 'home' : 'work', hw[1][0]), go: (hw[0] === 'home' ? 'home/' : 'work/') + hw[1].at(-1).i };
+    }
+    const cn = (cc) => (window.GEO.countries[cc] || [cc]).map(fold);
+    const alias = { uk: 'GB', 'united kingdom': 'GB', britain: 'GB', 'great britain': 'GB', england: 'GB', usa: 'US', us: 'US', america: 'US', 'united states': 'US', holland: 'NL' };
+    for (const [kind, f] of [['town', (i) => fold(i.town) === t], ['region', (i) => fold(i.region) === t], ['country', (i) => i.cc && (cn(i.cc).includes(t) || alias[t] === i.cc)]]) {
+      const ps = [];
+      S.info.forEach((i, p) => { if (live(p) && f(i)) ps.push(p); });
+      if (!ps.length) continue;
+      // one town name in several places: keep the one you spent most time in
+      const groups = new Map();
+      for (const p of ps) { const i = S.info[p], k = kind === 'country' ? i.cc : kind === 'region' ? i.cc + '|' + i.region : i.cc + '|' + i.region + '|' + i.town; const g = groups.get(k) || { ps: [], ms: 0 }; g.ps.push(p); g.ms += S.A.stats[p].ms; groups.set(k, g); }
+      const [k, g] = [...groups.entries()].sort((a, b) => b[1].ms - a[1].ms)[0];
+      // a town's name only covers the places GeoNames puts nearest to it: add the rest of the town (within 6 km, same region)
+      if (kind === 'town') {
+        let la = 0, ln = 0, w = 0;
+        for (const p of g.ps) { const x = S.data.places[p], m = S.A.stats[p].ms + 1; la += x.lat * m; ln += x.lng * m; w += m; }
+        la /= w; ln /= w;
+        const i0 = S.info[g.ps[0]], have = new Set(g.ps);
+        S.data.places.forEach((x, p) => { if (!have.has(p) && live(p) && S.info[p].region === i0.region && S.info[p].cc === i0.cc && Math.abs(x.lat - la) < 0.06 && km(x.lat, x.lng, la, ln) <= 6) g.ps.push(p); });
+      }
+      const i = S.info[g.ps[0]];
+      const label = kind === 'country' ? i.country : kind === 'region' ? i.region : i.town;
+      const sub = kind === 'country' ? '' : kind === 'region' ? i.country : [i.region, i.country].filter(Boolean).join(', ');
+      return { ps: new Set(g.ps), label, sub, flag: i.flag, go: kind === 'town' ? 'area/' + encodeURIComponent(k) : null };
+    }
+    // England wasn't a GeoNames country but people say it: a UK region beginning with the word is handled above as UK
+    const hits = search(text).places.filter(live);
+    if (!hits.length) return null;
+    if (hits.length === 1) return { ps: new Set(hits), label: placeName(hits[0]), sub: where(hits[0]), go: 'place/' + hits[0] };
+    return { ps: new Set(hits), label: `“${text}”`, sub: `${hits.length} places match`, go: 'search/' + text };
+  }
+  const inPeriod = (pr, d) => !pr || (d >= pr.d0 && d <= pr.d1);
+  const spanOf = (v) => [localDay(v.s, v.o), localDay(v.e, v.o)];
+  // the days you were somewhere in the set (and the visits), oldest first
+  function daysAt(set, pr) {
+    const days = new Map(), vs = [];
+    for (const v of S.data.visits) {
+      if (v.dup || !set.has(v.p)) continue;
+      const [a, b] = spanOf(v);
+      let hit = false;
+      for (let d = a; d <= b; d++) if (inPeriod(pr, d)) { hit = true; const x = days.get(d) || { d, ms: 0, ps: new Map() }; x.ms += v.e - v.s; x.ps.set(v.p, (x.ps.get(v.p) || 0) + (v.e - v.s)); days.set(d, x); }
+      if (hit) vs.push(v);
+    }
+    return { days: [...days.values()].sort((x, y) => x.d - y.d), vs };
+  }
+  const topOf = (x) => [...x.ps.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  const dayRow = (x, extra) => rowHtml({ go: 'day/' + isoDay(x.d), t: fmtDayLong(x.d), s: esc(placeName(topOf(x)) + (x.ps.size > 1 ? ` + ${x.ps.size - 1} more` : '')) + (extra ? ' · ' + extra : ''), r: agoText(x.d) });
+  const tripRow = (t) => rowHtml({ go: 'trip/' + t.i, dot: color[t.cat], t: esc(periodTitle('trip', t)) + (t.flights ? ' ✈️' : ''), s: tripDates(t) + ' · ' + agoText(t.d0), r: t.nights ? t.nights + ' n' : 'day' });
+
+  const TRIPCAT = {
+    holiday: { one: 'holiday', many: 'holidays', test: (t) => t.nights >= 2, note: 'Holidays here are trips away from home of 2 nights or more, plus holidays you added yourself.' },
+    abroad: { one: 'trip abroad', many: 'trips abroad', test: (t) => t.abroad, note: '' },
+    overnight: { one: 'short trip away', many: 'short trips away', test: (t) => t.nights >= 1 && t.nights <= 3 && !t.abroad, note: 'Short trips are 1 to 3 nights away in your own country.' },
+    day: { one: 'day trip', many: 'day trips', test: (t) => t.nights === 0 && !t.abroad, note: 'Day trips are days out with no night away.' },
+    trip: { one: 'trip', many: 'trips', test: (t) => t.nights >= 1 || t.abroad, note: 'Counting trips with at least one night away (and every trip abroad); day trips are left out.' },
+  };
+  function tripsFor(a, pl) {
+    const C = TRIPCAT[a.cat] || TRIPCAT.trip;
+    const ts = S.A.trips.filter((t) => C.test(t) && inPeriod(a.period, t.d0) && (!pl || t.places.some((p) => pl.ps.has(p)) || pl.ps.has(t.main)));
+    // holidays you added yourself that no found trip covers
+    let mine = [];
+    if (!pl && (a.cat === 'holiday' || a.cat === 'trip')) mine = M.list().filter((e) => e.kind === 'holiday' && inPeriod(a.period, e.d0) && !S.A.trips.some((t) => t.d1 >= e.d0 && t.d0 <= e.d1));
+    return { C, ts, mine };
+  }
+  const outside = (pr) => pr && S.d1 != null && (pr.d1 < S.d0 || pr.d0 > S.d1) ? `<div class="small muted">Your timeline runs from ${fmtDay(S.d0)} to ${fmtDay(S.d1)}.</div>` : '';
+  const yearChips = (counts, q) => {
+    const ys = [...counts.entries()].sort((a, b) => a[0] - b[0]);
+    if (ys.length < 2) return '';
+    return `<div class="chips askyears">${ys.map(([y, n]) => `<span class="chip" data-go="search/${esc(q(y))}">${y}: ${n.toLocaleString()}</span>`).join('')}</div>`;
+  };
+  const card = (big, sub, more = '') => `<div class="answer"><div class="ans-big">${big}</div>${sub ? `<div class="ans-sub">${sub}</div>` : ''}${more}</div>`;
+  const notFound = (text) => card(`I couldn't find “${esc(text)}” in your timeline`, `Questions work with town, region and country names${settings.key ? ', and the Google names and addresses of places looked up so far' : ''}. Try the town's name.`);
+
+  // Returns { html, draw() } for a question, or null when q isn't one
+  function answerQuestion(q) {
+    const a = MTAsk.parse(q, todayDay());
+    if (!a || !S.A) return null;
+    const pr = a.period, prl = pr ? ' ' + esc(pr.label) : '';
+    const tag = pr ? `<span class="pill" style="background:var(--accent)">${esc(pr.label.replace(/^(in|on) /, ''))}</span> ` : '';
+    let h = '', draw = () => {};
+    const pl = a.place ? askPlace(a.place) : null;
+    const plName = pl ? esc(pl.label) + (pl.flag ? ' ' + pl.flag : '') : '';
+    const inPl = pl ? (pl.at ? 'at ' : 'in ') + plName : '';
+    const plLink = pl && pl.go ? `<div class="small"><button class="link" data-go="${esc(pl.go)}">All about ${esc(pl.label)} →</button></div>` : '';
+    const dotsFor = (ps, c = '#e11d48') => { clearMap(); const ll = []; for (const p of ps) { dot(p, { r: Math.max(6, radiusFor(S.A.stats[p].ms) + 1), c, w: 2, op: 1 }); const x = S.data.places[p]; ll.push([x.lat, x.lng]); } fit(ll); };
+    const tripsOnMap = (ts) => { clearMap(); const ll = []; for (const t of ts) { dot(t.main, { r: 8, c: color[t.cat], w: 2, op: 1, tip: esc(periodTitle('trip', t)) + ' · ' + tripDates(t) }); const x = S.data.places[t.main]; ll.push([x.lat, x.lng]); } fit(ll, 12); };
+
+    if ((a.kind === 'last' || a.kind === 'first') && a.trip) {
+      const { C, ts } = tripsFor(a, a.place ? pl : null);
+      if (a.place && !pl) return { html: notFound(a.place), draw };
+      const t = a.kind === 'last' ? ts.at(-1) : ts[0];
+      const what = `${a.kind === 'last' ? 'Last' : 'First'} ${C.one}${pl ? ' to ' + plName : ''}`;
+      if (!t) h = card(`No ${C.many}${pl ? ' to ' + plName : ''}${prl}`, C.note) + outside(pr);
+      else {
+        h = card(`${what}: ${esc(periodTitle('trip', t))}`, `${tripDates(t)} · ${t.nights ? plural(t.nights, 'night') : 'a day out'} · ${agoText(t.d0)}`, `<div class="list">${tripRow(t)}</div>`);
+        const others = (a.kind === 'last' ? ts.slice(0, -1).reverse() : ts.slice(1)).slice(0, 8);
+        if (others.length) h += `<h3>${a.kind === 'last' ? 'Before that' : 'After that'}</h3><div class="list">${others.map(tripRow).join('')}</div>`;
+        draw = () => tripsOnMap([t]);
+      }
+    } else if (a.kind === 'last' || a.kind === 'first' || a.kind === 'count' || a.kind === 'time') {
+      if (!pl) return { html: notFound(a.place), draw };
+      const { days, vs } = daysAt(pl.ps, pr);
+      if (!days.length) h = card(`${a.kind === 'count' && /^(have|did|was|were) /.test(fold(q)) ? 'No, ' : ''}no visits to ${plName}${prl}`, pr ? '' : esc(pl.sub)) + outside(pr) + plLink;
+      else if (a.kind === 'last' || a.kind === 'first') {
+        const x = a.kind === 'last' ? days.at(-1) : days[0];
+        h = card(`${a.kind === 'last' ? 'Last' : 'First'} ${inPl}: ${fmtDayLong(x.d)}`, `${agoText(x.d)} · ${esc(placeName(topOf(x)))}${pr ? ' · looking only' + prl : ''}`, `<div class="list">${dayRow(x)}</div>`);
+        const others = (a.kind === 'last' ? days.slice(0, -1).reverse() : days.slice(1)).slice(0, 10);
+        if (others.length) h += `<h3>${a.kind === 'last' ? 'The times before' : 'The times after'}</h3><div class="list">${others.map((y) => dayRow(y)).join('')}</div>`;
+        h += `<div class="small muted">${plural(days.length, 'day')} in ${plName} ${pr ? esc(pr.label) : 'in all'}.</div>` + plLink;
+        draw = () => dotsFor([...x.ps.keys()]);
+      } else if (a.kind === 'count') {
+        const yes = /^(have|did|was|were) /.test(fold(q)) ? 'Yes: ' : '';
+        const byYear = new Map(); for (const x of days) { const y = new Date(x.d * DAY).getUTCFullYear(); byYear.set(y, (byYear.get(y) || 0) + 1); }
+        h = card(`${yes}${plural(days.length, 'day')} ${inPl}${prl}`, `${plural(vs.length, 'visit')} · first ${fmtDay(days[0].d)} · last ${fmtDay(days.at(-1).d)} (${agoText(days.at(-1).d)})`,
+          pr ? '' : yearChips(byYear, (y) => `${q.replace(/\s*\?+\s*$/, '')} in ${y}`));
+        h += `<h3>Days</h3><div class="list">${days.slice().reverse().slice(0, 60).map((y) => dayRow(y)).join('')}</div>` + (days.length > 60 ? `<div class="small muted">+ ${days.length - 60} earlier days</div>` : '') + plLink;
+        draw = () => dotsFor([...new Set(vs.map((v) => v.p))]);
+      } else {
+        // time spent: visits cut to the period
+        let ms = 0; const per = [];
+        const t0 = pr ? pr.d0 * DAY : -Infinity, t1 = pr ? (pr.d1 + 1) * DAY : Infinity;
+        for (const v of vs) { const o = v.o * 60000; const s = Math.max(v.s + o, t0), e = Math.min(v.e + o, t1); if (e > s) { ms += e - s; per.push({ p: v.p, s: s - o, e: e - o }); } }
+        let nights = 0; for (const [d, p] of S.A.nightLoc) if (pl.ps.has(p) && inPeriod(pr, d)) nights++;
+        const pt = placesTable(per, 15);
+        h = card(`${hoursText(ms)} ${inPl}${prl}`, `${ms >= 48 * 3600000 ? `about ${(Math.round(ms / DAY * 10) / 10).toLocaleString()} days in all · ` : ''}on ${plural(days.length, 'day')}${nights ? ` · ${plural(nights, 'night')} slept there` : ''}`);
+        h += `<h3>Where the time went</h3>` + pt.html + plLink;
+        draw = () => dotsFor(pt.arr.map((x) => x.p));
+      }
+    } else if (a.kind === 'trips') {
+      if (a.place && !pl) return { html: notFound(a.place), draw };
+      const { C, ts, mine } = tripsFor(a, pl);
+      const n = ts.length + mine.length, nights = ts.reduce((s, t) => s + t.nights, 0) + mine.reduce((s, e) => s + (e.d1 - e.d0), 0);
+      const abroad = ts.filter((t) => t.abroad).length;
+      const byYear = new Map(); for (const t of ts) { const y = new Date(t.d0 * DAY).getUTCFullYear(); byYear.set(y, (byYear.get(y) || 0) + 1); }
+      h = card(`${plural(n, C.one, C.many)}${pl ? ' to ' + plName : ''}${prl}`, n ? [a.cat !== 'day' ? plural(nights, 'night') + ' away' : '', abroad && a.cat !== 'abroad' ? abroad + ' abroad' : ''].filter(Boolean).join(' · ') : '',
+        (pr ? '' : yearChips(byYear, (y) => `${q.replace(/\s*\?+\s*$/, '')} in ${y}`)) + (C.note ? `<div class="small muted">${C.note}</div>` : ''));
+      h += outside(pr);
+      const rows = ts.map((t) => ({ d0: t.d0, html: tripRow(t) })).concat(mine.map((e) => ({ d0: e.d0, html: M.rowFor(e) }))).sort((x, y) => y.d0 - x.d0);
+      if (rows.length) h += `<div class="list">${rows.slice(0, 80).map((r) => r.html).join('')}</div>` + (rows.length > 80 ? `<div class="small muted">+ ${rows.length - 80} more</div>` : '');
+      draw = () => tripsOnMap(ts);
+    } else if (a.kind === 'away') {
+      // night by night: where you slept against where home was then
+      const p0 = pr ? Math.max(pr.d0, S.d0) : S.d0, p1 = pr ? Math.min(pr.d1, S.d1, todayDay()) : S.d1;
+      let away = 0, abroad = 0, none = 0;
+      for (let d = p0; d <= p1; d++) {
+        const p = S.A.nightLoc.get(d);
+        if (p === undefined) { none++; continue; }
+        const hm = periodAt(S.A.homes, d);
+        if (!hm || S.A.loc[p] === S.A.loc[hm.p]) continue;
+        away++;
+        if (S.info[p].cc && S.info[hm.p].cc && S.info[p].cc !== S.info[hm.p].cc) abroad++;
+      }
+      const ts = S.A.trips.filter((t) => t.nights && t.d1 >= p0 && t.d0 <= p1 && (a.cat !== 'abroad' || t.abroad));
+      const big = a.cat === 'abroad' ? `${plural(abroad, 'night')} abroad${prl}` : `${plural(away, 'night')} away from home${prl}`;
+      h = card(big, [a.cat !== 'abroad' && abroad ? abroad + ' of them abroad' : '', ts.length ? `on ${plural(ts.length, 'trip')}` : '', p1 >= p0 ? `out of ${plural(p1 - p0 + 1, 'night')}` : ''].filter(Boolean).join(' · '),
+        none ? `<div class="small muted">${plural(none, 'night')} in this time have no location history, so the real number may be higher.</div>` : '') + outside(pr);
+      if (ts.length) h += `<div class="list">${ts.slice().reverse().slice(0, 80).map(tripRow).join('')}</div>`;
+      draw = () => tripsOnMap(ts);
+    } else if (a.kind === 'countries') {
+      const by = new Map();
+      for (const v of S.data.visits) {
+        if (v.dup) continue;
+        const d = localDay(v.s, v.o);
+        if (!inPeriod(pr, d)) continue;
+        const i = S.info[v.p]; if (!i.cc) continue;
+        const c = by.get(i.cc) || { i, days: new Set(), first: d, last: d, p: v.p };
+        c.days.add(d); c.last = Math.max(c.last, d); c.first = Math.min(c.first, d); by.set(i.cc, c);
+      }
+      const cs = [...by.values()].sort((x, y) => x.first - y.first);
+      const home = S.A.homes.length ? S.info[S.A.homes.at(-1).p].cc : '';
+      const others = cs.filter((c) => c.i.cc !== home).length;
+      h = card(`${plural(cs.length, 'country', 'countries')}${prl}`, cs.length ? cs.map((c) => c.i.flag).join(' ') + (home && by.has(home) ? ` · ${plural(others, 'country', 'countries')} besides ${esc(by.get(home).i.country)}` : '') : '') + outside(pr);
+      if (cs.length) h += `<div class="list">${cs.map((c) => rowHtml({ go: 'day/' + isoDay(c.first), t: `${c.i.flag} ${esc(c.i.country)}`, s: `first ${fmtDay(c.first)}${c.last > c.first ? ' · last ' + fmtDay(c.last) : ''}`, r: plural(c.days.size, 'day') })).join('')}</div>`;
+      draw = () => dotsFor(cs.map((c) => c.p), '#ef5b2a');
+    } else if (a.kind === 'top') {
+      if (a.place && !pl) return { html: notFound(a.place), draw };
+      const vs = S.data.visits.filter((v) => !v.dup && inPeriod(pr, localDay(v.s, v.o)) && (!pl || pl.ps.has(v.p)));
+      const pt = placesTable(vs, 25);
+      h = card(`Most visited places${pl ? ' in ' + plName : ''}${prl}`, vs.length ? `${plural(pt.arr.length, 'place')} · ${plural(vs.length, 'visit')}` : 'No visits') + outside(pr) + (vs.length ? pt.html : '');
+      draw = () => dotsFor(pt.arr.slice(0, 25).map((x) => x.p));
+    } else if (a.kind === 'longest' || a.kind === 'furthest') {
+      const C = TRIPCAT[a.cat] || TRIPCAT.trip;
+      const key = a.kind === 'longest' ? (t) => t.nights * 1000 + (t.d1 - t.d0) : (t) => t.maxKm || 0;
+      const ts = S.A.trips.filter((t) => (a.cat === 'trip' ? true : C.test(t)) && inPeriod(pr, t.d0)).sort((x, y) => key(y) - key(x));
+      const t = ts[0];
+      const how = (x) => (a.kind === 'longest' ? (x.nights ? plural(x.nights, 'night') : 'a day out') : Math.round(x.maxKm || 0).toLocaleString() + ' km from home');
+      if (!t) h = card(`No ${C.many}${prl}`, '') + outside(pr);
+      else {
+        h = card(`${a.kind === 'longest' ? 'Longest' : 'Furthest'} ${a.cat === 'trip' ? 'trip' : C.one}${prl}: ${esc(periodTitle('trip', t))}`, `${how(t)} · ${tripDates(t)}`);
+        h += `<h3>Top ${Math.min(10, ts.length)}</h3><div class="list">${ts.slice(0, 10).map((x) => rowHtml({ go: 'trip/' + x.i, dot: color[x.cat], t: esc(periodTitle('trip', x)), s: tripDates(x), r: how(x) })).join('')}</div>`;
+        draw = () => tripsOnMap(ts.slice(0, 10));
+      }
+    } else if (a.kind === 'where') {
+      const vs = visitsInDays(pr.d0, pr.d1), pt = placesTable(vs, 10);
+      const route = pr.d0 === pr.d1 ? 'day/' + isoDay(pr.d0) : 'dates/' + isoDay(pr.d0) + '/' + isoDay(pr.d1);
+      const ts = S.A.trips.filter((t) => t.d1 >= pr.d0 && t.d0 <= pr.d1);
+      const top = pt.arr[0];
+      h = card(top ? `${esc(placeName(top.p))}` : 'No location history' + prl, top ? `${esc(where(top.p))}${pt.arr.length > 1 ? ` · and ${plural(pt.arr.length - 1, 'other place')}` : ''}` : '',
+        `<div class="list"><div class="row datehit" data-go="${route}"><span class="dot" style="background:var(--accent)"></span><div class="main"><div class="t">📅 ${esc(pr.d0 === pr.d1 ? fmtDayLong(pr.d0) : fmtDay(pr.d0) + ' – ' + fmtDay(pr.d1))}</div><div class="s">Open ${pr.d0 === pr.d1 ? 'the day' : 'these days'} on the map</div></div><div class="r">→</div></div></div>`) + outside(pr);
+      if (ts.length) h += `<h3>Trips</h3><div class="list">${ts.map(tripRow).join('')}</div>`;
+      if (pt.arr.length > 1) h += `<h3>Places</h3>` + pt.html;
+      draw = () => showVisitsOnMap(vs, true, 'hit');
+    } else return null;
+    return { html: tag + h, draw, a };
+  }
+  // example questions, filled in from the timeline (your most visited town that isn't home, the latest full year)
+  function askExamples() {
+    if (!S.A) return [];
+    const homeTowns = new Set(S.A.homes.map((x) => S.info[x.p].town));
+    const towns = new Map();
+    S.A.trips.forEach((t) => { const tw = S.info[t.main].town; if (tw && !homeTowns.has(tw)) towns.set(tw, (towns.get(tw) || 0) + 1); });
+    const town = [...towns.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0])[0] || (S.info[S.A.homes.at(-1)?.p] || {}).town || 'London';
+    const far = S.A.trips.filter((t) => t.abroad).at(-1) || S.A.trips.filter((t) => t.nights >= 2).at(-1);
+    const town2 = (far && (far.abroad ? S.info[far.main].country : S.info[far.main].town)) || town;
+    const last = new Date(S.d1 * DAY), year = last.getUTCMonth() >= 10 ? last.getUTCFullYear() : last.getUTCFullYear() - 1;
+    const thisYear = last.getUTCFullYear() === new Date().getFullYear() ? 'this year' : 'in ' + last.getUTCFullYear();
+    return MTAsk.EXAMPLES.map((x) => x.replace('{town}', town).replace('{town2}', town2).replace('{year}', year).replace('{thisyear}', thisYear));
+  }
+  const askChips = () => `<div class="chips askex">${askExamples().map((x) => `<span class="chip" data-go="search/${esc(x)}">${esc(x)}</span>`).join('')}</div>`;
   // ---------------- views ----------------
   const side = () => $('#side');
   function rowHtml({ go, dot: c, t, s, r }) {
@@ -1347,13 +1593,21 @@
   const dateRoute = (dq) => (dq.single ? 'day/' + isoDay(dq.d0) : 'dates/' + isoDay(dq.d0) + '/' + isoDay(dq.d1));
   const spanText = (d0, d1) => (d0 === d1 ? fmtDayLong(d0) : `${fmtDayLong(d0)} – ${fmtDayLong(d1)}`);
   function viewSearch(q) {
+    const ans = answerQuestion(q);
+    const qb = $('#q'); if (qb && document.activeElement !== qb && qb.value.trim() !== q) qb.value = q; // a tapped example shows in the box
+    if (ans) {
+      side().innerHTML = `<div class="view askview">${backBar()}<h2>“${esc(q)}”</h2>${ans.html}<div class="small muted askfoot">Worked out on this device from your timeline. <button class="link" data-act="ask-help">More questions you can ask</button></div></div>`;
+      clearMap(); ans.draw();
+      S.sel = null;
+      return;
+    }
     const r = search(q);
     let h = `<div class="view">${backBar()}<h2>“${esc(q)}”</h2>`;
     const dq = MTDateQuery.parse(q);
     if (dq) h += `<div class="list"><div class="row datehit" data-go="${dateRoute(dq)}"><span class="dot" style="background:var(--accent)"></span><div class="main"><div class="t">📅 ${esc(spanText(dq.d0, dq.d1))}</div><div class="s">${dq.single ? 'Open this day' : `See this period · ${fmtSpan(dq.d0, dq.d1)}`} (or press Enter)</div></div><div class="r">→</div></div></div>`;
     const mh = M.searchHtml(q) + Sv.searchHtml(q);
     h += mh;
-    if (!dq && !r.places.length && !r.trips.length && !mh) h += `<div class="muted">Nothing found. Search works on town, region and country names${settings.key ? ', and on Google names and addresses of places looked up so far' : '. Add a Google key in Settings to also search place names and addresses'}.</div>`;
+    if (!dq && !r.places.length && !r.trips.length && !mh) h += `<div class="muted">Nothing found. Search works on town, region and country names${settings.key ? ', and on Google names and addresses of places looked up so far' : '. Add a Google key in Settings to also search place names and addresses'}.</div><h3>Or ask a question</h3>${askChips()}`;
     if (r.towns.length) h += `<h3>Towns &amp; areas</h3><div class="list">` + r.towns.slice(0, 15).map((t) => rowHtml({ go: 'area/' + encodeURIComponent(t.k), t: esc(t.i.town) + ' ' + t.i.flag, s: esc([t.i.region, t.i.country].filter(Boolean).join(', ')), r: `${t.n} visits<br>${new Date(t.first).getUTCFullYear()}–${new Date(t.last).getUTCFullYear()}` })).join('') + `</div>`;
     if (r.trips.length) h += `<h3>Trips</h3><div class="list">` + r.trips.slice().reverse().slice(0, 40).map((t) => rowHtml({ go: 'trip/' + t.i, dot: color[t.cat], t: esc(periodTitle('trip', t)), s: fmtDay(t.d0), r: t.nights ? t.nights + ' n' : 'day' })).join('') + `</div>`;
     if (r.places.length) h += `<h3>Places</h3><div class="list">` + r.places.slice(0, 100).map((p) => rowHtml({ go: 'place/' + p, t: esc(placeName(p)), s: esc(where(p)), r: `${S.A.stats[p].n} visits` })).join('') + `</div>`;
@@ -2353,6 +2607,7 @@
     if (t.dataset.go !== undefined && !t.dataset.act) { go(t.dataset.go); return; }
     const a = t.dataset.act;
     if (a === 'back') history.back();
+    if (a === 'ask-help') { t.closest('.askfoot').insertAdjacentHTML('afterend', `<h3>Questions you can ask</h3>${askChips()}<div class="small muted">Add a year or “this year”, “last month”, “since 2020” to most of them. Everything is worked out on this device.</div>`); t.remove(); return; }
     if (a === 'grab') { grabScreen(+t.dataset.d); return; }
     if (a === 'replay') { if (!X.replay(+t.dataset.t0, +t.dataset.t1, +t.dataset.sec)) alertInline(t, 'Not enough location points to replay.'); }
     if (a === 'photo-reconnect') { if (await X.reconnect()) render(); }
@@ -2554,7 +2809,7 @@
     const on = matchMedia(PHONE_Q).matches, land = on && innerWidth > innerHeight && innerHeight <= 520;
     b.classList.toggle('phone', on); b.classList.toggle('land', land); b.classList.toggle('sheet', on && !land);
     if (!on) b.classList.remove('searching');
-    $('#q').placeholder = on ? 'Search a place, town, country or date' : 'Search a place, town, country or date…  ( / )';
+    $('#q').placeholder = on ? 'Search, or ask “last visit to…”' : 'Search a place or date, or ask a question…  ( / )';
     setSheet(sheetF);
     if (b.className !== was && map) setTimeout(() => map.invalidateSize({ pan: false }), 60);
   }
@@ -2933,6 +3188,7 @@
       clearTimeout(tmr);
       const dq = MTDateQuery.parse(e.target.value);
       if (dq) { e.target.blur(); return go(dateRoute(dq)); } // a date goes straight there
+      if (MTAsk.parse(e.target.value)) e.target.blur(); // a question: put the phone keyboard away so the answer shows
       go('search/' + e.target.value.trim());
     });
     $('#btnSettings').onclick = () => openSettings(false);

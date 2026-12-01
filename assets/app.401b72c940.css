@@ -731,3 +731,17 @@ body.phone #demobar { flex-wrap: nowrap; gap: 8px; font-size: 12px; }
 body.phone #demobar .dlong, body.phone #demobar .lbl { display: none; }
 body.phone #demobar .dshort { display: inline; flex: 1; min-width: 0; }
 body.phone #demobar button .dshort { flex: none; }
+
+/* answers to questions typed in the search box */
+.answer { background: color-mix(in srgb, var(--accent) 8%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--line)); border-radius: 12px; padding: 12px 14px; margin: 8px 0 12px; }
+.answer .ans-big { font-size: 20px; font-weight: 700; line-height: 1.25; letter-spacing: -.2px; }
+.answer .ans-sub { color: var(--muted); margin-top: 4px; }
+.answer .list { margin-top: 10px; }
+.answer .chips { margin-top: 10px; }
+.askfoot { margin-top: 14px; }
+.askex .chip, .askyears .chip { font-size: 13px; padding: 4px 12px; }
+body.dark .chip { background: var(--panel); color: var(--ink); }
+@media (max-width: 820px) {
+  .answer .ans-big { font-size: 18px; }
+  .askex .chip, .askyears .chip { padding: 7px 13px; font-size: 14px; }
+}
