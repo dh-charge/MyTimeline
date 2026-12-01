@@ -25,6 +25,13 @@
   const hasDemo = () => !!(window.MT_DEMO || demoUrl());
   const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   const MODE = { IN_PASSENGER_VEHICLE: ['🚗', 'Driving'], IN_VEHICLE: ['🚗', 'Driving'], WALKING: ['🚶', 'Walking'], IN_TRAIN: ['🚆', 'Train'], IN_SUBWAY: ['🚇', 'Underground'], IN_BUS: ['🚌', 'Bus'], CYCLING: ['🚲', 'Cycling'], FLYING: ['✈️', 'Flight'], IN_TRAM: ['🚊', 'Tram'], IN_FERRY: ['⛴️', 'Ferry'], RUNNING: ['🏃', 'Running'], MOTORCYCLING: ['🏍️', 'Motorcycle'], SAILING: ['⛵', 'Sailing'], SKIING: ['⛷️', 'Skiing'] };
+  // what kind of device this is, for wording ("this phone" or "this computer", tap or click) and the theme button
+  const UA = navigator.userAgent || '';
+  const ON_IOS = /iPhone|iPad|iPod/.test(UA) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(UA));
+  const ON_PHONE = ON_IOS || /Android|Mobile/i.test(UA);
+  const ON_WINDOWS = /Windows/.test(UA);
+  const DEVICE = ON_PHONE ? (/iPad/.test(UA) || (ON_IOS && !/iPhone|iPod/.test(UA)) ? 'tablet' : 'phone') : 'computer';
+  const THEME_AUTO = ON_WINDOWS ? 'Follow Windows' : 'Follow device';
   const modeOf = (m) => MODE[m] || ['➜', 'Moving'];
   const CAT = { abroad: ['Abroad', 'var(--abroad)'], holiday: ['Away 2+ nights', 'var(--holiday)'], overnight: ['Overnight', 'var(--overnight)'], day: ['Day trip', 'var(--day)'] };
 
@@ -490,7 +497,7 @@
     else document.body.style.removeProperty('--accent');
     color.other = dark ? '#a9b4c6' : '#475569';
     const b = document.getElementById('btnTheme');
-    if (b) { b.textContent = dark ? '☀' : '🌙'; b.title = `Theme: ${t === 'auto' ? 'follows Windows' : t} (click to change)`; }
+    if (b) { b.textContent = dark ? '☀' : '🌙'; b.title = `Theme: ${t === 'auto' ? THEME_AUTO.toLowerCase().replace('follow', 'follows') : t} (${ON_PHONE ? 'tap' : 'click'} to change)`; }
     restyleBase();
   }
   function initMap() {
@@ -518,6 +525,9 @@
         const d = L.DomUtil.create('div', 'maptype');
         L.DomEvent.disableClickPropagation(d);
         d.addEventListener('click', (e) => {
+          // phones: the types fold into one Layers button that opens the list
+          if (e.target.closest('.mtlayers')) { d.classList.toggle('open'); return; }
+          if (e.target.dataset.mt) d.classList.remove('open');
           if (e.target.dataset.saved !== undefined) { e.target.classList.toggle('on', Sv.toggle()); return; }
           if (e.target.dataset.tags !== undefined) { settings.tags = !settings.tags; saveSettings(); e.target.classList.toggle('on', settings.tags); drawTags(); return; }
           const t = e.target.dataset.mt; if (!t) return; settings.mapType = t; saveSettings(); setBase(); });
@@ -525,6 +535,7 @@
       },
     });
     mapCtl = new Ctl({ position: 'topright' }).addTo(map);
+    map.on('click movestart', () => mapCtl.getContainer().classList.remove('open'));
     // phones: one tap to make the map bigger or give the list more room
     const Size = L.Control.extend({ onAdd() { const b = L.DomUtil.create('button', 'mapsize'); b.id = 'mapsize'; b.title = 'Make the map bigger or smaller'; b.textContent = '⤢ Bigger map'; L.DomEvent.disableClickPropagation(b); b.onclick = () => { const on = document.body.classList.toggle('mapbig'); b.textContent = on ? '⤡ Smaller map' : '⤢ Bigger map'; setTimeout(() => map.invalidateSize(), 60); }; return b; } });
     new Size({ position: 'bottomright' }).addTo(map);
@@ -621,11 +632,11 @@
   }
   document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('[data-tilesretry]')) { LS.removeItem('mt.tilesQuotaUntil'); setBase(); } });
   // Google failed: the built-in map stays on screen, so show that button as the one in use (the choice is kept for next time)
-  function markOffline() { mapCtl.getContainer().querySelectorAll('button[data-mt]').forEach((b) => b.classList.toggle('on', b.dataset.mt === 'offline')); }
+  function markOffline() { mapCtl.getContainer().querySelectorAll('button[data-mt]').forEach((b) => b.classList.toggle('on', b.dataset.mt === 'offline')); const l = mapCtl.getContainer().querySelector('.mtlayers'); if (l) l.textContent = '🗺 Offline ▾'; }
   async function setBase() {
     const el = mapCtl.getContainer();
     const type = settings.key ? settings.mapType : 'offline';
-    el.innerHTML = MAPTYPES.map(([k, n]) => `<button data-mt="${k}" class="${k === type ? 'on' : ''}" ${!settings.key && k !== 'offline' ? 'disabled title="Add a Google API key in Settings"' : ''}>${n}</button>`).join('') + `<button data-tags class="tagbtn ${settings.tags ? 'on' : ''}" title="Show name tags on known places">🏷 Names</button>` + (Sv && Sv.all().length ? `<button data-saved class="tagbtn ${Sv.on() ? 'on' : ''}" title="Show your saved and starred places from Google Maps">★ Saved</button>` : '');
+    el.innerHTML = `<button class="mtlayers" title="Map type and labels">🗺 ${(MAPTYPES.find(([k]) => k === type) || MAPTYPES[3])[1]} ▾</button>` + MAPTYPES.map(([k, n]) => `<button data-mt="${k}" class="${k === type ? 'on' : ''}" ${!settings.key && k !== 'offline' ? 'disabled title="Add a Google API key in Settings"' : ''}>${n}</button>`).join('') + `<button data-tags class="tagbtn ${settings.tags ? 'on' : ''}" title="Show name tags on known places">🏷 Names</button>` + (Sv && Sv.all().length ? `<button data-saved class="tagbtn ${Sv.on() ? 'on' : ''}" title="Show your saved and starred places from Google Maps">★ Saved</button>` : '');
     if (baseG) { map.removeLayer(baseG); baseG = null; }
     showMapMsg('');
     map.getPane('base').style.display = ''; map.getPane('baselabels').style.display = '';
@@ -846,11 +857,14 @@
     for (let i = 1; i < r.length; i++) if (!Core.isGap(r[i - 1], r[i])) d += km(r[i - 1][0], r[i - 1][1], r[i][0], r[i][1]);
     return Math.min(1, d / (m.d / 1000));
   }
+  // centre the map on a point, in the part of the map a phone's panel doesn't cover
+  function viewAt(ll, z) { map.setView(ll, z, { animate: false }); const c = sheetCover(); if (c) map.panBy([0, c / 2], { animate: false }); }
   function fit(latlngs, maxZoom = 15) {
     if (!latlngs.length) return;
     map.stop(); // cancel any zoom still animating from the previous view
-    if (latlngs.length === 1) return map.setView(latlngs[0], Math.min(maxZoom, 16), { animate: false });
-    map.fitBounds(L.latLngBounds(latlngs), { padding: [30, 30], maxZoom, animate: false });
+    const cover = sheetCover(); // phones: the panel covers the bottom of the map, so frame things in the part above it
+    if (latlngs.length === 1) { map.setView(latlngs[0], Math.min(maxZoom, 16), { animate: false }); if (cover) map.panBy([0, cover / 2], { animate: false }); return; }
+    map.fitBounds(L.latLngBounds(latlngs), { paddingTopLeft: [30, 30], paddingBottomRight: [30, 30 + cover], maxZoom, animate: false });
   }
   const radiusFor = (ms) => Math.max(3, Math.min(14, 2 + Math.sqrt(ms / 3600000)));
 
@@ -1257,12 +1271,12 @@
       showVisitsOnMap(vs, false);
       homesChain('h' + i); // all homes stay linked on the map; zoom in on this one
       const pl = S.data.places[p];
-      map.stop(); map.setView([pl.lat, pl.lng], 13, { animate: false });
+      map.stop(); viewAt([pl.lat, pl.lng], 13);
     } else {
       showVisitsOnMap(vs, false);
       const pl = S.data.places[p];
       dot(p, { r: 11, c: color[kind] });
-      map.stop(); map.setView([pl.lat, pl.lng], 13, { animate: false });
+      map.stop(); viewAt([pl.lat, pl.lng], 13);
     }
     S.sel = [x.d0, x.d1];
     revealInStrip(x.d0, x.d1);
@@ -1311,7 +1325,7 @@
     clearMap();
     for (const n of near.slice(0, 15)) { const q = S.data.places[n.i]; L.circleMarker([q.lat, q.lng], { radius: 6, color: '#fff', weight: 2, fillColor: n.d < 0.08 ? '#f59e0b' : '#94a3b8', fillOpacity: 0.95 }).bindTooltip(`${esc(placeName(n.i))} · ${Math.round(n.d * 1000)} m`).on('click', () => go('place/' + n.i)).addTo(layer); }
     dot(p, { r: 10, c: color.other });
-    map.stop(); map.setView([pl.lat, pl.lng], 17, { animate: false });
+    map.stop(); viewAt([pl.lat, pl.lng], 17);
     S.sel = vs.length ? [localDay(vs[0].s, vs[0].o), localDay(vs.at(-1).e, vs.at(-1).o)] : null;
   }
 
@@ -1590,6 +1604,7 @@
     drawLegend();
     setTimeout(drawTags, 0);
     Sv.draw();
+    phoneSync();
   }
   window.addEventListener('hashchange', render);
 
@@ -1620,15 +1635,175 @@
     window.addEventListener('resize', placeSizer);
   }
 
+  // ---------------- share a day as a picture, drawn by the app (phones and tablets) ----------------
+  // Phones can't photograph a web page, so this paints one: what the map shows (built-in map or Google tiles, the
+  // day's tracks, numbered stops, name tags and photo dots) and, underneath, the date, where you were and the day's
+  // stops with their times, plus a few of the day's photos. Everything is drawn on this device; nothing is uploaded.
+  const isClear = (c) => !c || c === 'transparent' || /rgba\([^)]*,\s*0\)$/.test(c);
+  function boxPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    if (r > 0 && ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
+  }
+  // paints a marker, label or tooltip from the page: its box (background, border, rounded corners), its own text,
+  // then whatever is inside it
+  function paintEl(ctx, el, ox, oy) {
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) return;
+    const r = el.getBoundingClientRect(), x = r.left - ox, y = r.top - oy;
+    ctx.save();
+    ctx.globalAlpha *= +cs.opacity || 1;
+    if (el.tagName === 'IMG' || el.tagName === 'CANVAS') {
+      try { if (el.tagName === 'CANVAS' || (el.complete && el.naturalWidth)) ctx.drawImage(el, x, y, r.width, r.height); } catch {}
+      ctx.restore(); return;
+    }
+    const bw = parseFloat(cs.borderTopWidth) || 0, rad = Math.min(parseFloat(cs.borderTopLeftRadius) || 0, r.width / 2, r.height / 2);
+    if (r.width > 0 && r.height > 0) {
+      if (!isClear(cs.backgroundColor)) {
+        if (cs.boxShadow && cs.boxShadow !== 'none') { ctx.shadowColor = 'rgba(0,0,0,.3)'; ctx.shadowBlur = 3; ctx.shadowOffsetY = 1; }
+        boxPath(ctx, x, y, r.width, r.height, rad); ctx.fillStyle = cs.backgroundColor; ctx.fill();
+        ctx.shadowColor = 'transparent';
+      }
+      if (bw && !isClear(cs.borderTopColor) && cs.borderTopStyle !== 'none') {
+        ctx.lineWidth = bw; ctx.strokeStyle = cs.borderTopColor;
+        if (cs.borderTopStyle === 'dashed') ctx.setLineDash([4, 3]);
+        boxPath(ctx, x + bw / 2, y + bw / 2, r.width - bw, r.height - bw, Math.max(0, rad - bw / 2)); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+    const txt = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').replace(/\s+/g, ' ').trim();
+    if (txt) {
+      ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      ctx.fillStyle = cs.color; ctx.textBaseline = 'middle';
+      const center = cs.textAlign === 'center';
+      ctx.textAlign = center ? 'center' : 'left';
+      ctx.fillText(txt, center ? x + r.width / 2 : x + bw + (parseFloat(cs.paddingLeft) || 0), y + r.height / 2 + 0.5);
+    }
+    for (const c of el.children) paintEl(ctx, c, ox, oy);
+    ctx.restore();
+  }
+  // the map as it is now: each pane in stacking order, its canvases and tiles, then its markers and labels
+  function paintMap(ctx, W, H) {
+    const mc = map.getContainer(), mr = mc.getBoundingClientRect();
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
+    ctx.fillStyle = mc.style.background || getComputedStyle(mc).backgroundColor || '#cfe0ee'; ctx.fillRect(0, 0, W, H);
+    const panes = [...mc.querySelectorAll('.leaflet-pane')].filter((p) => !p.querySelector('.leaflet-pane'))
+      .map((p) => ({ p, z: +getComputedStyle(p).zIndex || 0 })).sort((a, b) => a.z - b.z);
+    for (const { p } of panes) {
+      if (getComputedStyle(p).display === 'none') continue;
+      const els = [...p.querySelectorAll('canvas, img.leaflet-tile, .leaflet-marker-icon, .leaflet-tooltip')];
+      els.sort((a, b) => (+a.style.zIndex || 0) - (+b.style.zIndex || 0));
+      for (const el of els) {
+        if (el.matches('.leaflet-marker-icon img, .leaflet-tooltip *')) continue; // drawn with their marker
+        const r = el.getBoundingClientRect();
+        if (r.right < mr.left || r.bottom < mr.top || r.left > mr.left + W || r.top > mr.top + H) {
+          if (!el.classList.contains('ptag-wrap')) continue; // name tags have a 0×0 wrapper; the label pokes out of it
+        }
+        if (el.tagName === 'CANVAS' || el.tagName === 'IMG') {
+          const t = el.closest('.leaflet-tile-container, .leaflet-layer');
+          ctx.save(); if (t) ctx.globalAlpha = +getComputedStyle(t).opacity || 1;
+          try { if (el.tagName === 'CANVAS' || (el.complete && el.naturalWidth)) ctx.drawImage(el, r.left - mr.left, r.top - mr.top, r.width, r.height); } catch {}
+          ctx.restore();
+        } else paintEl(ctx, el, mr.left, mr.top);
+      }
+    }
+    // credit the map, as the map itself does
+    const at = mc.querySelector('.leaflet-control-attribution');
+    const credit = at ? at.textContent.replace(/\s+/g, ' ').trim() : '';
+    if (credit) {
+      ctx.font = '10px system-ui, sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+      const tw = ctx.measureText(credit).width;
+      ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.fillRect(W - tw - 10, H - 15, tw + 10, 15);
+      ctx.fillStyle = '#333'; ctx.fillText(credit, W - 5, H - 2);
+    }
+    ctx.restore();
+  }
+  // what the day panel says, read from the page: title, living / working / trip lines, stops and journeys, photos
+  function dayInfo() {
+    const sd = side();
+    const lines = (el) => (el ? el.innerText.split('\n').map((s) => s.trim()).filter(Boolean) : []);
+    const rows = [...sd.querySelectorAll('.timeline-day > .row.visit, .timeline-day > .move')].map((r) => {
+      if (r.classList.contains('move')) return { move: [...r.childNodes].filter((n) => !(n.nodeType === 1 && n.classList.contains('lostnote'))).map((n) => n.textContent).join('').replace(/\s+/g, ' ').trim() };
+      const q = (s) => { const e = r.querySelector(s); return e ? e.textContent.replace(/\s+/g, ' ').trim() : ''; };
+      // "where · how long · photos": put how long first, so a long address doesn't push it off the edge
+      const parts = q('.s:not(.warn)').split(' · ');
+      return { time: q('.time'), name: q('.t'), sub: parts.length > 1 ? [...parts.slice(1), parts[0]].join(' · ') : parts[0] };
+    });
+    const photos = [...sd.querySelectorAll('.pcell img, .photos img')].filter((i) => i.complete && i.naturalWidth).slice(0, 6);
+    return { title: (sd.querySelector('h2') || {}).textContent || '', where: lines(sd.querySelector('.daywhere')), rows, photos };
+  }
+  const clip = (ctx, s, w) => { if (ctx.measureText(s).width <= w) return s; while (s.length > 1 && ctx.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; };
+  async function drawDayPicture(d) {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const mc = map.getContainer(), mr = mc.getBoundingClientRect();
+    const W = Math.round(Math.max(320, Math.min(mr.width, 720)));
+    // on a phone the panel covers the bottom of the map; the day is framed above it, so use that part if it's big enough
+    let MH = mr.height - sheetCover(); if (MH < W * 0.6) MH = Math.min(mr.height, W * 1.1);
+    MH = Math.round(MH);
+    const info = dayInfo(), cs = getComputedStyle(document.body);
+    const v = (k, f) => cs.getPropertyValue(k).trim() || f;
+    const C = { panel: v('--panel', '#fff'), ink: v('--ink', '#1b2333'), muted: v('--muted', '#6b7486'), line: v('--line', '#e4e8ef'), accent: v('--accent', '#3b6fd8') };
+    const FONT = getComputedStyle(document.body).fontFamily || 'system-ui, sans-serif';
+    const P = 16, MAXROWS = 14;
+    const rows = info.rows.length > MAXROWS ? info.rows.slice(0, MAXROWS - 1) : info.rows;
+    const more = info.rows.length - rows.length;
+    const thumb = info.photos.length ? Math.floor((W - 2 * P - 5 * 6) / 6) : 0;
+    let IH = P + 28 + info.where.length * 19 + (info.where.length ? 6 : 0);
+    if (thumb) IH += thumb + 12;
+    for (const r of rows) IH += r.move ? 20 : r.sub ? 40 : 24;
+    if (more) IH += 20;
+    if (!info.rows.length) IH += 20;
+    IH += 34;
+    const K = Math.min(3, Math.max(2, window.devicePixelRatio || 1));
+    const c = document.createElement('canvas'); c.width = Math.round(W * K); c.height = Math.round((MH + IH) * K);
+    const ctx = c.getContext('2d'); ctx.scale(K, K);
+    paintMap(ctx, W, MH);
+    // the panel
+    ctx.fillStyle = C.panel; ctx.fillRect(0, MH, W, IH);
+    ctx.fillStyle = C.line; ctx.fillRect(0, MH, W, 1);
+    let y = MH + P;
+    ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+    ctx.fillStyle = C.ink; ctx.font = `700 21px ${FONT}`; ctx.fillText(clip(ctx, info.title || fmtDayLong(d), W - 2 * P), P, y); y += 30;
+    ctx.font = `13.5px ${FONT}`; ctx.fillStyle = C.muted;
+    for (const l of info.where) { ctx.fillText(clip(ctx, l, W - 2 * P), P, y); y += 19; }
+    if (info.where.length) y += 6;
+    if (thumb) {
+      info.photos.forEach((im, i) => {
+        const x = P + i * (thumb + 6), s = Math.min(im.naturalWidth, im.naturalHeight);
+        ctx.save(); boxPath(ctx, x, y, thumb, thumb, 6); ctx.clip();
+        try { ctx.drawImage(im, (im.naturalWidth - s) / 2, (im.naturalHeight - s) / 2, s, s, x, y, thumb, thumb); } catch {}
+        ctx.restore();
+      });
+      y += thumb + 12;
+    }
+    if (!info.rows.length) { ctx.fillStyle = C.muted; ctx.font = `13px ${FONT}`; ctx.fillText('No location history for this day.', P, y); y += 20; }
+    const TW = 96;
+    for (const r of rows) {
+      if (r.move) { ctx.font = `12.5px ${FONT}`; ctx.fillStyle = C.muted; ctx.fillText(clip(ctx, r.move, W - 2 * P - TW), P + TW, y + 2); y += 20; continue; }
+      ctx.font = `12.5px ${FONT}`; ctx.fillStyle = C.muted; ctx.fillText(r.time, P, y + 2);
+      ctx.font = `600 14.5px ${FONT}`; ctx.fillStyle = C.ink; ctx.fillText(clip(ctx, r.name, W - 2 * P - TW), P + TW, y);
+      if (r.sub) { ctx.font = `12.5px ${FONT}`; ctx.fillStyle = C.muted; ctx.fillText(clip(ctx, r.sub, W - 2 * P - TW), P + TW, y + 19); y += 40; } else y += 24;
+    }
+    if (more) { ctx.font = `12.5px ${FONT}`; ctx.fillStyle = C.muted; ctx.fillText(`and ${more} more`, P + TW, y); y += 20; }
+    // a small footer
+    ctx.fillStyle = C.line; ctx.fillRect(P, MH + IH - 30, W - 2 * P, 1);
+    ctx.font = `600 11.5px ${FONT}`; ctx.fillStyle = C.accent; ctx.textBaseline = 'middle';
+    ctx.fillText('◉ MyTimeline', P, MH + IH - 15);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+    return { blob, w: c.width, h: c.height };
+  }
   // ---------------- dialogs ----------------
   // ---------------- share a day as a picture ----------------
   // The browser takes a picture of this tab (it asks first); it's cropped to everything below the timeline:
   // the panel on the left and the map with its tracks and photos. Nothing is uploaded: copy, save or share it yourself.
   async function grabScreen(d) {
     const md = navigator.mediaDevices;
-    if (!md || !md.getDisplayMedia) {
-      toast('This browser can’t take a picture of the page. Use your device’s own screenshot instead (on a phone, usually the power and volume-up buttons together).');
-      return;
+    // phones and tablets can't take a picture of a page, so the app draws one itself: the map with the day's tracks,
+    // pins and photos, then the day's stops underneath
+    if (!md || !md.getDisplayMedia || (window.matchMedia && matchMedia('(pointer: coarse)').matches)) {
+      let r = null;
+      try { r = await drawDayPicture(d); } catch (err) { console.warn(err); }
+      if (!r || !r.blob) { toast('Couldn’t make the picture. Use your device’s own screenshot instead (on a phone, usually the power and volume-up buttons together).'); return; }
+      return showPicture(d, r.blob, r.w, r.h);
     }
     let stream;
     try {
@@ -1656,6 +1831,9 @@
     } catch (err) { console.warn(err); }
     finally { stream.getTracks().forEach((t) => t.stop()); document.body.classList.remove('grabbing'); }
     if (!blob) { toast('Couldn’t take the picture. Try again, or use your device’s own screenshot.'); return; }
+    showPicture(d, blob, w, h);
+  }
+  function showPicture(d, blob, w, h) {
     const name = `${fileBase()} ${isoDay(d)}.png`, url = URL.createObjectURL(blob);
     const file = new File([blob], name, { type: 'image/png' });
     const canShare = !!(navigator.canShare && navigator.canShare({ files: [file] }));
@@ -1663,7 +1841,7 @@
     const m = modal(`<h3 style="margin-top:0">📸 ${esc(fmtDayLong(d))}</h3>
       <img src="${url}" alt="" id="grabimg" style="display:block;max-width:100%;max-height:60vh;border-radius:8px;border:1px solid var(--line,#e5e7eb);margin:0 auto">
       <div class="small muted" style="margin:6px 0">${w} × ${h} picture, kept on this device until you copy, save or share it.</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">${canCopy ? '<button data-g="copy">Copy</button>' : ''}<button data-g="save" class="primary">Save picture</button>${canShare ? '<button data-g="share">Share…</button>' : ''}<button data-g="close">Close</button></div>`);
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">${canCopy && !(canShare && ON_PHONE) ? '<button data-g="copy">Copy</button>' : ''}<button data-g="save" class="${canShare && ON_PHONE ? '' : 'primary'}">Save picture</button>${canShare ? `<button data-g="share" class="${ON_PHONE ? 'primary' : ''}">Share…</button>` : ''}<button data-g="close">Close</button></div>`);
     m.querySelector('.dialog').style.maxWidth = 'min(960px, 94vw)';
     const done = () => { m.remove(); URL.revokeObjectURL(url); };
     m.onclick = async (e) => {
@@ -1719,13 +1897,13 @@
     const m = modal(`<h2>${first ? 'Connect Google (optional)' : 'Settings'}</h2>
       ${first || !S.data ? '' : `<div class="field"><label>Timeline name</label><input type="text" id="stitle" style="width:100%" maxlength="50" value="${esc(appTitle())}" placeholder="Such as Sue's timeline"><div class="small muted" style="margin-top:4px">Shown at the top of the page, in the browser tab and on your save file. A name on its own, like Sue, becomes Sue's timeline.</div></div>`}
       ${first ? '' : `<div class="field"><label>Appearance</label>
-        <div class="seg" id="stheme">${[['auto', '🖥 Follow Windows'], ['light', '☀ Light'], ['dark', '🌙 Dark']].map(([k, n]) => `<button data-theme="${k}" class="${(settings.theme || 'auto') === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+        <div class="seg" id="stheme">${[['auto', (ON_PHONE ? '📱 ' : '🖥 ') + THEME_AUTO], ['light', '☀ Light'], ['dark', '🌙 Dark']].map(([k, n]) => `<button data-theme="${k}" class="${(settings.theme || 'auto') === k ? 'on' : ''}">${n}</button>`).join('')}</div>
         <div class="small muted" style="margin:10px 0 4px">Accent colour (buttons, links and highlights)</div>
         <div class="swatches" id="saccent">${ACCENTS.map(([c, n]) => `<button data-accent="${c}" title="${n}" class="${(settings.accent || '') === c ? 'on' : ''}" style="--sw:${c || '#2563eb'}"></button>`).join('')}<label class="swcustom" title="Pick any colour"><input type="color" id="saccentc" value="${settings.accent && !ACCENTS.some(([c]) => c === settings.accent) ? settings.accent : '#2563eb'}"> Custom</label></div>
-        <div class="small muted" style="margin-top:4px">Changes show straight away and are remembered on this computer.</div></div>
+        <div class="small muted" style="margin-top:4px">Changes show straight away and are remembered on this ${DEVICE}.</div></div>
       <div class="field"><label>Date order</label><div class="seg" id="sdord">${[['uk', 'UK · 29/11/2026'], ['us', 'US · 11/29/2026']].map(([k, n]) => `<button data-dord="${k}" class="${(settings.dateOrder || 'uk') === k ? 'on' : ''}">${n}</button>`).join('')}</div><div class="small muted" style="margin-top:4px">How dates are typed in the date boxes (day first, or month first).</div></div>`}
       ${first ? '' : '<div class="small muted" style="margin:4px 0 2px;font-weight:600;text-transform:uppercase;letter-spacing:.04em">Google (optional)</div>'}
-      <div class="note">Your timeline stays on this computer. With a Google Maps Platform API key, MyTimeline looks up names and addresses for your places and can show Google's map. Those requests send Google <b>place IDs</b> (and, for the map, the areas you view), not your timeline file. Results are saved locally so each place is looked up only once.</div>
+      <div class="note">Your timeline stays on this ${DEVICE}. With a Google Maps Platform API key, MyTimeline looks up names and addresses for your places and can show Google's map. Those requests send Google <b>place IDs</b> (and, for the map, the areas you view), not your timeline file. Results are saved locally so each place is looked up only once.</div>
       <div class="field"><label>Google Maps Platform API key</label><input type="password" id="skey" style="width:100%" value="${esc(settings.ownKey)}" placeholder="${BUILTIN_KEY ? 'Using the key built into this app (leave empty), or paste your own' : 'AIza…'}">
       <div class="small muted" style="margin-top:4px">Create one at console.cloud.google.com → APIs &amp; Services → Credentials, and enable <b>Places API (New)</b> and <b>Map Tiles API</b>. Google's monthly free allowance covers typical use; setting a quota cap on the key is a good idea.</div></div>
       <div class="field"><label><input type="checkbox" id="sauto" ${settings.autoName ? 'checked' : ''}> Name important places automatically</label><div class="small muted">Homes, workplaces, trip destinations and your <input type="number" id="stop" value="${settings.topN}" min="0" max="2000" style="width:70px;padding:2px 5px"> most visited places. <span id="spend"></span></div>${G.paused() ? `<div class="note" style="margin-top:6px">Google's daily lookup limit was reached, so naming is paused until it resets. If you've raised the limit in Google Cloud Console, <button class="link" data-act="resume">resume naming now</button>.</div>` : ''}</div>
@@ -1734,7 +1912,7 @@
       <div class="field small muted">Switch between Google's map, satellite view and the offline map with the buttons at the top right of the map. Those need the <b>Map Tiles API</b> enabled for your key.</div>
       ${S.data ? X.photoSettingsHtml() : ''}
       ${S.data && !DEMO ? Sv.settingsHtml() : ''}
-      ${S.data ? `<div class="field"><label>Save file</label><div class="small muted">Everything (timeline, names, merges, your entries, Google details and photo dates) is kept in this browser's storage${SaveFile.supported() ? ', and also in a save file on disk that\'s updated a few seconds after every change. If the app ever opens empty, reopen the save file' : '. This browser can\'t keep a file updated, so export a phone pack now and then as a backup'}.</div>${SaveFile.supported() ? `<div style="margin-top:6px">${SaveFile.handle ? `Saving to <b>${esc(SaveFile.handle.name)}</b> ` : '<b>No save file yet.</b> '}<button data-act="savefile-choose">${SaveFile.handle ? 'Change file…' : 'Choose save file…'}</button>${SaveFile.handle ? ' <button data-act="savefile-now">Save now</button>' : ''}</div>` : ''}</div>` : ''}
+      ${S.data ? `<div class="field"><label>Save file</label><div class="small muted">Everything (timeline, names, merges, your entries, Google details and photo dates) is kept in this browser's storage${SaveFile.supported() ? ', and also in a save file on disk that\'s updated a few seconds after every change. If the app ever opens empty, reopen the save file' : '. This browser can\'t keep a file updated, so back up now and then'}.</div>${SaveFile.supported() ? '' : `<div style="margin-top:6px"><button data-act="phone-backup">📦 Back up now</button> <span class="small muted">${lastBackupText()}</span></div>`}${SaveFile.supported() ? `<div style="margin-top:6px">${SaveFile.handle ? `Saving to <b>${esc(SaveFile.handle.name)}</b> ` : '<b>No save file yet.</b> '}<button data-act="savefile-choose">${SaveFile.handle ? 'Change file…' : 'Choose save file…'}</button>${SaveFile.handle ? ' <button data-act="savefile-now">Save now</button>' : ''}</div>` : ''}</div>` : ''}
       ${S.data ? `<div class="field"><label>Backup</label><div class="small muted">Saves your renames, the entries you added yourself, and the place names, addresses and photo references from Google into one file, so you can restore them on another PC or after clearing the app. Re-importing a new Timeline.json keeps them anyway. Your API key isn't included.</div><div style="margin-top:6px"><button data-act="backup-export">Export names backup</button> <button data-act="backup-import">Restore from backup…</button></div><div style="margin-top:6px"><button data-act="pack-export">Export phone pack</button> <span class="small muted">Your whole timeline plus names in one small file (.mtl) to open on your phone or another PC.</span> <span id="bkmsg" class="small muted"></span></div></div>` : ''}
       <div style="display:flex;gap:8px;justify-content:space-between;margin-top:18px;flex-wrap:wrap">
         <div style="display:flex;gap:8px">${S.data ? '<button data-act="reimport">Import a new file…</button><button data-act="forget">Forget my data</button>' : ''}</div>
@@ -1784,7 +1962,7 @@
       }
       if (a === 'sv-import') { Sv.pick((r) => { $('#svmsg', m).innerHTML = Sv.summary(r); setBase(); Sv.draw(); if (location.hash.startsWith('#/saved') || !location.hash || location.hash === '#/') render(); }, (msg) => { $('#svmsg', m).textContent = msg; }); return; }
       if (a === 'sv-open') { m.remove(); go('saved'); return; }
-      if (a === 'sv-clear') { if (!confirmInline(e.target, 'Click again to remove all imported saved places')) return; await Sv.setAll([]); m.remove(); setBase(); render(); return; }
+      if (a === 'sv-clear') { if (!confirmInline(e.target, (ON_PHONE ? 'Tap' : 'Click') + ' again to remove all imported saved places')) return; await Sv.setAll([]); m.remove(); setBase(); render(); return; }
       if (a === 'photo-dups') { settings.showDups = !settings.showDups; saveSettings(); X.applyFix(); S.suggest = null; m.remove(); openSettings(false); render(); drawStrip(); return; }
       if (a === 'photo-unhide') { await X.unhideAll(); e.target.parentElement.textContent = 'All photos are showing again.'; render(); return; }
       if (a === 'photo-forget') { await DB.del('kv', 'photos'); await DB.del('kv', 'photoDir'); await X.loadPhotos(); m.remove(); render(); }
@@ -1821,6 +1999,7 @@
         show(bad ? 'Done. Something failed: see What to do below.' : 'Done. Everything works.');
         return;
       }
+      if (a === 'phone-backup') { m.remove(); return backupNow(); }
       if (a === 'pack-export') { $('#bkmsg', m).textContent = 'Packing…'; try { const r = await X.exportPack(); $('#bkmsg', m).textContent = `Saved ${r.file} (${(r.bytes / 1e6).toFixed(1)} MB) to your Downloads.`; } catch (err) { $('#bkmsg', m).textContent = err.message; } }
       if (a === 'backup-export') { const r = X.exportBackup(); $('#bkmsg', m).textContent = `Saved ${r.names} renames, ${r.manual} entries you added and ${r.google} Google places to your Downloads.`; }
       if (a === 'backup-import') {
@@ -1829,7 +2008,7 @@
         inp.click();
       }
       if (a === 'forget') {
-        if (!confirmInline(e.target, 'Click again to delete everything this app has stored: timeline, names, merges, entries you added, photo dates, Google details and the link to your save file (the file itself stays on disk)')) return;
+        if (!confirmInline(e.target, (ON_PHONE ? 'Tap' : 'Click') + ' again to delete everything this app has stored: timeline, names, merges, entries you added, photo dates, Google details and the link to your save file (the file itself stays on disk)')) return;
         if (DEMO) return exitDemo();
         await forgetAll();
         location.hash = ''; location.reload();
@@ -1844,7 +2023,7 @@
   }
   function confirmInline(btn, msg) {
     if (btn.dataset.armed) return true;
-    btn.dataset.armed = 1; btn.textContent = 'Click again to confirm'; btn.title = msg; btn.style.color = '#b91c1c';
+    btn.dataset.armed = 1; btn.textContent = (ON_PHONE ? 'Tap' : 'Click') + ' again to confirm'; btn.title = msg; btn.style.color = '#b91c1c';
     return false;
   }
 
@@ -1864,7 +2043,7 @@
     const notes = `${DB.memory ? '<div class="note">This browser isn\'t letting MyTimeline save anything when opened this way, so you\'ll need to open your file each time. A save file (.mtl) opens much faster than Timeline.json.</div>' : ''}
       ${problem ? `<div class="note" style="color:#b91c1c">${esc(problem)} Open your save file or Timeline.json to carry on.</div>` : ''}
       ${!again && SaveFile.handle ? `<div class="note"><b>Your save file:</b> ${esc(SaveFile.handle.name)} <button class="primary" id="reopen">Reopen it</button><div class="small muted">Everything you'd done is in it: timeline, names, merges, entries and photo dates.</div></div>` : ''}`;
-    const dropHtml = `<div class="drop" id="drop"><div style="font-size:28px">📂</div><p>Drop Timeline.json or a MyTimeline save file (.mtl) here, or</p>${again ? '<p class="small muted" style="margin-top:-6px">Saved places from Google Takeout (Saved Places.json and your saved lists as .csv) can be dropped here too.</p>' : ''}<button class="primary" id="pick">Choose file…</button>${SaveFile.supported() ? ' <button id="opensave">Open save file (.mtl)…</button>' : ''}<input type="file" id="file" class="hidden"><p id="prog" class="small muted"></p></div>`;
+    const dropHtml = `<div class="drop" id="drop"><div style="font-size:28px">📂</div><p>${ON_PHONE ? 'Pick your Timeline.json or a MyTimeline save file (.mtl)' : 'Drop Timeline.json or a MyTimeline save file (.mtl) here, or'}</p>${again ? '<p class="small muted" style="margin-top:-6px">Saved places from Google Takeout (Saved Places.json and your saved lists as .csv) can be dropped here too.</p>' : ''}<button class="primary" id="pick">Choose file…</button>${SaveFile.supported() ? ' <button id="opensave">Open save file (.mtl)…</button>' : ''}<input type="file" id="file" class="hidden"><p id="prog" class="small muted"></p></div>`;
     if (again && !about) {
       w.innerHTML = `<div class="dialog"><h2>Open a timeline</h2>
         <p>Open a new <b>Timeline.json</b> exported from Google Maps, or a <b>MyTimeline save file</b> (.mtl). A save file replaces everything with what's in it. With a Timeline.json, your names, merges and entries are kept unless you tick below.</p>${notes}${dropHtml}
@@ -1878,18 +2057,23 @@
         ${about && S.data ? '<button class="lpclose" id="wclose" title="Close">✕</button>' : ''}
         <section class="hero">
           <div class="logo-big">◉</div>
-          <h1>Your life on a map, kept on your computer</h1>
-          <p class="lead">MyTimeline turns the location history Google Maps saved on your phone into an explorable story: where you lived, where you worked, every trip and holiday, and each day's journeys. It runs entirely on this computer, with no account and no upload.</p>
+          <h1>Your life on a map, kept on your ${DEVICE}</h1>
+          <p class="lead">MyTimeline turns the location history Google Maps saved on your phone into an explorable story: where you lived, where you worked, every trip and holiday, and each day's journeys. It runs entirely on this ${DEVICE}, with no account and no upload.</p>
           ${notes}
           <div id="how" class="getstarted">
           <h2>Get started</h2>
           <ol class="steps">
-            <li><b>Export your timeline on your phone.</b> In Google Maps, tap your profile picture → <b>Settings</b> → <b>Location &amp; privacy</b> (on iPhone: <b>Personal content</b>) → <b>Export Timeline data</b>. Save the <b>Timeline.json</b> and copy it to this computer.</li>
+            <li><b>Export your timeline on your phone.</b> In Google Maps, tap your profile picture → <b>Settings</b> → <b>Location &amp; privacy</b> (on iPhone: <b>Personal content</b>) → <b>Export Timeline data</b>. ${ON_PHONE ? `Save the <b>Timeline.json</b> to your ${DEVICE} (for example in Files or Downloads).</li>
+            <li><b>Open it here.</b> Tap <b>Choose file…</b> below and pick it. A big file takes up to a minute the first time.</li>
+            <li><b>Keep it safe.</b> Add MyTimeline to your home screen, and now and then use <b>⋯ More → Back up now</b> to keep a copy of everything in Files or Drive.</li>
+            <li><b>Optional:</b> in <b>⋯ More → Settings</b>, add your photos to see them on the days and places they were taken.</li>
+          </ol>
+          <p class="small muted">Tips: pinch the timeline to zoom, tap any bar to open that home, job or trip, drag the panel up or down over the map, and swipe it left or right to move between days.</p>` : `Save the <b>Timeline.json</b> and copy it to this computer.</li>
             <li><b>Open it here.</b> Drop it on the box below or click <b>Choose file…</b>. A big file takes up to a minute the first time.</li>
             <li><b>Choose a save file.</b> Click <b>💾 Save to file</b> in the top bar so your work is always kept on disk.</li>
             <li><b>Optional:</b> in <b>⚙ Settings</b>, add your photos folder to see your pictures on the days and places they were taken.</li>
           </ol>
-          <p class="small muted">Tips: scroll the mouse wheel over the timeline to zoom, click any bar to open that home, job or trip, press <b>/</b> to search, and use ← → to move between days. The <b>?</b> button explains the colours.</p>
+          <p class="small muted">Tips: scroll the mouse wheel over the timeline to zoom, click any bar to open that home, job or trip, press <b>/</b> to search, and use ← → to move between days. The <b>?</b> button explains the colours.</p>`}
           </div>
           ${dropHtml}
           ${hasDemo() ? `<div class="demotry"><button id="trydemo">▶ Try it with sample data</button><span class="small muted">Explore three made-up years of someone's life to see how it works. Your own data isn't touched.</span></div>` : ''}
@@ -1911,7 +2095,7 @@
           <div>
             <h2>🔒 Private and offline</h2>
             <ul>
-              <li>Your timeline is read and stored <b>only on this computer</b>. Nothing is uploaded and there's no account.</li>
+              <li>Your timeline is read and stored <b>only on this ${DEVICE}</b>. Nothing is uploaded and there's no account.</li>
               <li>It works with <b>no internet</b>, using the built-in map and town names.</li>
               <li>Google's map and place names only receive place IDs and the map areas you view, never your timeline.</li>
               <li>Your photos are read from your folder and never leave it.</li>
@@ -1919,11 +2103,15 @@
           </div>
           <div>
             <h2>💾 Never lose your work</h2>
-            <ul>
+            <ul>${ON_PHONE ? `
+              <li>Add MyTimeline to your <b>home screen</b>: it opens like an app, works with no signal, and your ${DEVICE} keeps its data.</li>
+              <li>Use <b>⋯ More → Back up now</b> to keep a copy of everything (timeline, renames, entries you added, photo dates) in Files, Drive or an email to yourself. MyTimeline reminds you once a month.</li>
+              <li>To restore, or to carry on on a computer, open that file with <b>Choose file…</b>.</li>
+            ` : `
               <li>Use <b>💾 Save to file</b> (top bar) to choose a save file (.mtl), for example in Documents or OneDrive.</li>
               <li>Everything is written to it a few seconds after each change: your timeline, renames, merges, added entries, Google details and photo dates.</li>
               <li>If the app ever opens empty, open that file and you're back where you left off. The same file opens on your phone.</li>
-            </ul>
+            `}</ul>
           </div>
         </section>
       </div>`;
@@ -2329,6 +2517,269 @@
   const thumbPx = () => { const v = +LS.getItem('mt.thumb'); return THUMBS.includes(v) ? v : 80; };
   const applyThumb = () => document.documentElement.style.setProperty('--thumb', thumbPx() + 'px');
   const stepThumb = (z) => { const i = Math.max(0, Math.min(THUMBS.length - 1, THUMBS.indexOf(thumbPx()) + z)); LS.setItem('mt.thumb', THUMBS[i]); applyThumb(); };
+  // ---------------- phones ----------------
+  // body.phone: narrow screens, and phones held sideways. Upright (body.sheet) there's no top bar: a tab bar along the
+  // bottom, a slim timeline strip you tap open, and the panel is a sheet you drag up and down over a full-height map.
+  // Sideways (body.land) the panel and the map sit side by side. Desktop windows wider than 820px are untouched.
+  const PHONE_Q = '(max-width: 820px), (pointer: coarse) and (max-height: 520px)';
+  const isPhone = () => document.body.classList.contains('phone');
+  const isSheet = () => document.body.classList.contains('sheet');
+  const SNAPS = [0.3, 0.55, 0.92]; // sheet heights, as a share of the space between the strip and the tab bar
+  const GRIP = 26;
+  let sheetF = SNAPS.includes(+LS.getItem('mt.sheet')) ? +LS.getItem('mt.sheet') : 0.55;
+  // how much of the map the sheet covers, in pixels (capped, so framing a day never squeezes the map to nothing)
+  function sheetCover() {
+    const m = document.querySelector('main');
+    if (!isSheet() || !m || m.classList.contains('full')) return 0;
+    return Math.round(Math.min(m.clientHeight * sheetF + GRIP, m.clientHeight * 0.62));
+  }
+  function setSheet(f, keep) {
+    sheetF = Math.max(0.12, Math.min(0.92, f));
+    const m = document.querySelector('main');
+    m.style.setProperty('--sheet-h', (sheetF * 100).toFixed(2) + '%');
+    m.style.setProperty('--sheet-cover', (isSheet() && !m.classList.contains('full') ? Math.round(m.clientHeight * sheetF + GRIP) : 0) + 'px');
+    if (keep) LS.setItem('mt.sheet', sheetF);
+    const b = $('#mapsize');
+    if (b && isSheet()) b.textContent = sheetF > 0.35 ? '⤢ Bigger map' : '☰ Show list';
+    else if (b) b.textContent = document.body.classList.contains('mapbig') ? '⤡ Smaller map' : '⤢ Bigger map';
+  }
+  const nearestSnap = (f, v) => {
+    if (v > 0.9) return SNAPS.find((s) => s > f + 0.02) || SNAPS.at(-1); // a quick flick goes on to the next stop
+    if (v < -0.9) return [...SNAPS].reverse().find((s) => s < f - 0.02) || SNAPS[0];
+    return SNAPS.reduce((a, s) => (Math.abs(s - f) < Math.abs(a - f) ? s : a));
+  };
+
+  function applyPhone() {
+    const b = document.body, was = b.className;
+    const on = matchMedia(PHONE_Q).matches, land = on && innerWidth > innerHeight && innerHeight <= 520;
+    b.classList.toggle('phone', on); b.classList.toggle('land', land); b.classList.toggle('sheet', on && !land);
+    if (!on) b.classList.remove('searching');
+    $('#q').placeholder = on ? 'Search a place, town, country or date' : 'Search a place, town, country or date…  ( / )';
+    setSheet(sheetF);
+    if (b.className !== was && map) setTimeout(() => map.invalidateSize({ pan: false }), 60);
+  }
+
+  function wirePhone() {
+    const body = document.body, mainEl = document.querySelector('main'), sideEl = side();
+    let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(applyPhone, 80); });
+    matchMedia(PHONE_Q).addEventListener('change', applyPhone);
+    // ---- the sheet: drag its handle (or tap it to step through the heights) ----
+    const grip = document.createElement('div'); grip.id = 'sheetgrip'; grip.title = 'Drag up or down';
+    mainEl.appendChild(grip);
+    let drag = null;
+    const startDrag = (y) => { drag = { y0: y, f0: sheetF, last: y, t: performance.now(), v: 0, moved: false }; body.classList.add('sheetmove'); };
+    const moveDrag = (y) => {
+      const h = mainEl.clientHeight, now = performance.now();
+      if (Math.abs(y - drag.y0) > 5) drag.moved = true;
+      drag.v = ((drag.last - y) / h) / Math.max(1, now - drag.t) * 1000; drag.last = y; drag.t = now;
+      setSheet(drag.f0 + (drag.y0 - y) / h);
+    };
+    const endDrag = () => {
+      body.classList.remove('sheetmove');
+      if (!drag.moved) { const i = SNAPS.findIndex((s) => s >= sheetF - 0.02); setSheet(SNAPS[(i + 1) % SNAPS.length] || SNAPS[0], true); }
+      else setSheet(nearestSnap(sheetF, drag.v), true);
+      drag = null;
+    };
+    grip.addEventListener('pointerdown', (e) => { e.preventDefault(); grip.setPointerCapture(e.pointerId); startDrag(e.clientY); });
+    grip.addEventListener('pointermove', (e) => { if (drag) moveDrag(e.clientY); });
+    grip.addEventListener('pointerup', () => drag && endDrag());
+    grip.addEventListener('pointercancel', () => drag && endDrag());
+    // pulling down on the panel when it's scrolled to the top drags the sheet down too
+    let pull = null;
+    sideEl.addEventListener('touchstart', (e) => { pull = isSheet() && e.touches.length === 1 && sideEl.scrollTop <= 0 ? { y: e.touches[0].clientY, x: e.touches[0].clientX, on: false } : null; }, { passive: true });
+    sideEl.addEventListener('touchmove', (e) => {
+      if (!pull) return;
+      const t = e.touches[0], dy = t.clientY - pull.y, dx = t.clientX - pull.x;
+      if (!pull.on) {
+        if (dy > 10 && dy > Math.abs(dx) * 1.5 && sideEl.scrollTop <= 0) { pull.on = true; startDrag(pull.y); }
+        else if (Math.abs(dx) > 10 || dy < -6) { pull = null; return; }
+      }
+      if (pull && pull.on) { e.preventDefault(); moveDrag(t.clientY); }
+    }, { passive: false });
+    const endPull = () => { if (pull && pull.on && drag) endDrag(); pull = null; };
+    sideEl.addEventListener('touchend', endPull, { passive: true });
+    sideEl.addEventListener('touchcancel', endPull, { passive: true });
+    // the map's "Bigger map" button lowers the sheet, and raises it again
+    const ms = $('#mapsize');
+    if (ms) { const orig = ms.onclick; ms.onclick = (e) => { if (!isSheet()) return orig(e); setSheet(sheetF > 0.35 ? SNAPS[0] : SNAPS[1], true); }; }
+
+    // ---- the slim timeline strip: tap the labels on the left to open it ----
+    const lab = $('#strip .lanes-label');
+    const chev = document.createElement('div'); chev.className = 'stripchev'; chev.textContent = '▾';
+    lab.appendChild(chev);
+    lab.addEventListener('click', (e) => {
+      if (!isPhone()) return;
+      e.stopPropagation(); e.preventDefault();
+      const open = $('#strip').classList.toggle('open');
+      chev.textContent = open ? '▴' : '▾';
+      setTimeout(() => { map.invalidateSize({ pan: false }); setSheet(sheetF); }, 230);
+    }, true);
+
+    // ---- the tab bar ----
+    const tb = $('#tabbar');
+    tb.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-tab]'); if (!b) return;
+      const t = b.dataset.tab;
+      if (t !== 'more') closeMore();
+      if (t === 'home') { body.classList.remove('searching'); go(''); }
+      else if (t === 'stats') { body.classList.remove('searching'); if (S.data) go('stats'); }
+      else if (t === 'search') { body.classList.add('searching'); const q = $('#q'); q.focus(); q.select(); phoneSync(); }
+      else if (t === 'add') $('#btnAdd').click();
+      else if (t === 'more') (document.getElementById('moremenu') ? closeMore() : openMore());
+    });
+    $('#qcancel').onclick = () => { const q = $('#q'); q.value = ''; q.blur(); body.classList.remove('searching'); if (location.hash.startsWith('#/search')) go(''); phoneSync(); };
+    $('#q').addEventListener('blur', () => setTimeout(() => { if (!location.hash.startsWith('#/search') && !$('#q').value.trim()) { body.classList.remove('searching'); phoneSync(); } }, 150));
+
+    // ---- swipe the panel left or right: next / previous day (or trip, home or job) ----
+    let sw = null;
+    const scrollsSideways = (el) => { for (; el && el !== sideEl; el = el.parentElement) if (el.scrollWidth > el.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true; return false; };
+    const swipeTarget = (dir) => { // dir +1: next, -1: previous
+      const m = location.hash.match(/^#\/day\/(\d{4}-\d\d-\d\d)/);
+      if (m) return () => go('day/' + isoDay(dayFromIso(m[1]) + dir));
+      const b = document.querySelector(`#side .tripnav button[data-act="day"]:${dir < 0 ? 'first-child' : 'last-child'}`);
+      return b && !b.disabled ? () => b.click() : null;
+    };
+    sideEl.addEventListener('touchstart', (e) => {
+      sw = null;
+      if (!isPhone() || e.touches.length !== 1) return;
+      const t = e.target;
+      if (t.closest && t.closest('.pgrid, .pgal, input, select, textarea, .replayctl, #pmenu')) return;
+      if (scrollsSideways(t)) return;
+      if (!swipeTarget(1) && !swipeTarget(-1)) return;
+      sw = { x: e.touches[0].clientX, y: e.touches[0].clientY, on: false, dx: 0, t: performance.now() };
+    }, { passive: true });
+    sideEl.addEventListener('touchmove', (e) => {
+      if (!sw || (pull && pull.on)) return;
+      const t = e.touches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
+      if (!sw.on) {
+        if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.6) sw.on = true;
+        else if (Math.abs(dy) > 10) { sw = null; return; }
+      }
+      if (sw.on) { e.preventDefault(); sw.dx = dx; sideEl.classList.add('swiping'); sideEl.style.transform = `translateX(${dx * 0.55}px)`; sideEl.style.opacity = String(1 - Math.min(0.35, Math.abs(dx) / 600)); }
+    }, { passive: false });
+    const endSwipe = () => {
+      if (!sw) return;
+      const s = sw; sw = null;
+      sideEl.classList.remove('swiping'); sideEl.style.transform = ''; sideEl.style.opacity = '';
+      if (!s.on) return;
+      const fast = Math.abs(s.dx) / Math.max(1, performance.now() - s.t) > 0.5;
+      if (Math.abs(s.dx) < 70 && !(fast && Math.abs(s.dx) > 35)) return;
+      const f = swipeTarget(s.dx < 0 ? 1 : -1); if (f) f();
+    };
+    sideEl.addEventListener('touchend', endSwipe, { passive: true });
+    sideEl.addEventListener('touchcancel', endSwipe, { passive: true });
+
+    addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
+    applyPhone();
+  }
+
+  // called after every render: which tab is lit, whether Add shows, the Suggestions count, the search bar
+  function phoneSync() {
+    const tb = $('#tabbar'); if (!tb) return;
+    const h = location.hash.replace(/^#\/?/, ''), body = document.body;
+    if (h.startsWith('search/')) body.classList.add('searching');
+    else if (document.activeElement !== $('#q')) body.classList.remove('searching');
+    const searching = body.classList.contains('searching');
+    tb.querySelector('[data-tab=home]').classList.toggle('on', !h && !searching);
+    tb.querySelector('[data-tab=stats]').classList.toggle('on', h.startsWith('stats') && !searching);
+    tb.querySelector('[data-tab=search]').classList.toggle('on', searching);
+    tb.querySelector('[data-tab=add]').hidden = $('#btnAdd').hidden;
+    const sb = $('#btnSuggest .badge'), badge = tb.querySelector('[data-tab=more] .badge');
+    badge.hidden = !sb || $('#btnSuggest').hidden; badge.textContent = sb ? sb.textContent : '';
+    setSheet(sheetF);
+    if (S.data && !phoneSync.nudged) { phoneSync.nudged = true; setTimeout(phoneNudge, 4000); }
+  }
+
+  // ---- the More menu: everything that was in the top bar ----
+  function closeMore() { const m = document.getElementById('moremenu'); if (m) { m.remove(); document.removeEventListener('pointerdown', closeMore.away, true); } }
+  function openMore() {
+    closeMore();
+    const vis = (id) => { const b = $('#' + id); return b && !b.hidden; };
+    const t = settings.theme || 'auto';
+    const items = [
+      ['📅', 'Latest day', () => $('#btnToday').click(), !!S.data],
+      ['📷', 'Suggestions' + ($('#btnSuggest .badge') ? `<span class="badge">${esc($('#btnSuggest .badge').textContent)}</span>` : ''), () => go('suggest'), vis('btnSuggest')],
+      ['💾', esc($('#savestat').textContent.replace(/^💾\s*/, '')), () => $('#savestat').click(), vis('savestat')],
+      ['📦', 'Back up now', () => backupNow(), !!S.data && !DEMO],
+      ['📂', DEMO ? 'Use my own timeline' : 'Open a timeline or save file', () => $('#btnOpen').click(), true],
+      [t === 'dark' ? '🌙' : t === 'light' ? '☀' : '📱', `Theme: ${t === 'auto' ? THEME_AUTO.replace('Follow', 'follow') : t}`, () => { $('#btnTheme').click(); openMore(); }, true],
+      ['🎨', 'What the colours mean', () => $('#btnLegend').click(), true],
+      ['⚙', 'Settings', () => $('#btnSettings').click(), true],
+      ['📲', 'Add to home screen', () => installCard(true), /^https?:$/.test(location.protocol) && !standalone()],
+      ['ℹ', 'About MyTimeline', () => showWelcome(true, null, true), true],
+    ].filter((x) => x[3]);
+    const m = document.createElement('div'); m.id = 'moremenu'; m.setAttribute('role', 'menu');
+    m.innerHTML = items.map(([i, l], k) => `<button data-k="${k}"><span class="mi">${i}</span><span>${l}</span></button>`).join('');
+    document.body.appendChild(m);
+    m.onclick = (e) => { const b = e.target.closest('[data-k]'); if (!b) return; closeMore(); items[+b.dataset.k][2](); };
+    closeMore.away = (e) => { if (!m.contains(e.target) && !e.target.closest('[data-tab=more]')) closeMore(); };
+    setTimeout(() => document.addEventListener('pointerdown', closeMore.away, true), 0);
+  }
+
+  // ---------------- keeping your data safe on a phone ----------------
+  // Phones can't keep a save file updated, so everything lives in the browser's storage. Safari can clear a website's
+  // storage after a week without a visit, but not a home-screen app's; so offer the home screen, and a monthly backup.
+  let installEvt = null;
+  const standalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  const snoozed = (k) => +LS.getItem(k) > Date.now();
+  const snooze = (k, days) => LS.setItem(k, Date.now() + days * DAY);
+  function phoneCard(html, buttons) {
+    document.querySelectorAll('.phonecard').forEach((c) => c.remove());
+    const c = document.createElement('div'); c.className = 'phonecard'; c.setAttribute('role', 'dialog');
+    c.innerHTML = `<div>${html}</div><div class="pcbtns">${buttons.map(([k, l, cls]) => `<button data-pc="${k}" class="${cls || ''}">${l}</button>`).join('')}</div>`;
+    document.body.appendChild(c);
+    return new Promise((res) => { c.onclick = (e) => { const b = e.target.closest('[data-pc]'); if (!b) return; c.remove(); res(b.dataset.pc); }; });
+  }
+  async function installCard(force) {
+    if (!/^https?:$/.test(location.protocol) || standalone()) return false;
+    if (!force && (!ON_PHONE || snoozed('mt.installSnooze'))) return false;
+    const how = installEvt ? '' : ON_IOS ? ` Tap <span class="share-ico">⬆</span> <b>Share</b> in Safari, then <b>Add to Home Screen</b>.` : ' Open the browser menu (⋮) and choose <b>Add to Home screen</b> or <b>Install app</b>.';
+    const r = await phoneCard(`<b>Keep MyTimeline on your home screen.</b> It opens like an app and works with no signal, and your ${DEVICE} won't clear your timeline the way it can for a website you haven't opened for a while.${how}`,
+      installEvt ? [['later', 'Not now'], ['install', 'Install', 'primary']] : [['later', 'Not now'], ['ok', 'OK', 'primary']]);
+    if (r === 'install' && installEvt) { installEvt.prompt(); try { await installEvt.userChoice; } catch {} installEvt = null; }
+    snooze('mt.installSnooze', r === 'later' ? 21 : 90);
+    return true;
+  }
+  function lastBackupText() {
+    const t = +LS.getItem('mt.lastBackup');
+    if (!t) return 'No backup yet.';
+    const d = Math.floor((Date.now() - t) / DAY);
+    return 'Last backup ' + (d < 1 ? 'today' : d === 1 ? 'yesterday' : d < 14 ? d + ' days ago' : d < 60 ? Math.round(d / 7) + ' weeks ago' : Math.round(d / 30.4) + ' months ago') + '.';
+  }
+  // Packs everything into one .mtl file, then offers it to the phone's share sheet (Save to Files, Drive, email) or
+  // saves it to Downloads. The pack is made first so the Share tap is fresh: phones only share straight after a tap.
+  async function backupNow() {
+    if (!S.data) return;
+    toast('Packing your timeline…');
+    let out;
+    try { out = await X.buildPack(); } catch (e) { toast('Couldn’t make the backup: ' + esc(e.message || e)); return; }
+    $('#toast') && $('#toast').remove();
+    const name = `${fileBase()} ${new Date().toISOString().slice(0, 10)}.mtl`;
+    const file = new File([out], name, { type: 'application/octet-stream' });
+    const canShare = !!(navigator.canShare && (() => { try { return navigator.canShare({ files: [file] }); } catch { return false; } })());
+    const mb = (out.size / 1e6).toFixed(1);
+    const r = await phoneCard(`<b>Your backup is ready</b> (${esc(name)}, ${mb} MB). It holds everything: your timeline, renames, entries you added, Google details and photo dates. ${canShare ? 'Share it to Files, Drive or an email to yourself.' : 'It goes to your Downloads.'} To restore it, open it with <b>Choose file…</b>.`,
+      [['cancel', 'Cancel'], ...(canShare ? [['share', 'Share…', 'primary'], ['save', 'Download']] : [['save', 'Download', 'primary']])]);
+    if (r === 'cancel') return;
+    if (r === 'share') { try { await navigator.share({ files: [file], title: name }); } catch (e) { if (e.name === 'AbortError') return; toast('Couldn’t share it, so it was downloaded instead.'); r === 'share' && dl(); } }
+    else dl();
+    function dl() { const a = document.createElement('a'); a.href = URL.createObjectURL(out); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
+    LS.setItem('mt.lastBackup', Date.now());
+  }
+  // a few seconds after the app opens on a phone: one card at most, the home screen first, then a backup reminder
+  async function phoneNudge() {
+    if (DEMO || !S.data) return;
+    // wait until nothing else is on screen (the import summary, a dialog), checking again for a few minutes
+    if (document.getElementById('modal') || document.getElementById('welcome') || document.getElementById('lightbox')) { phoneNudge.tries = (phoneNudge.tries || 0) + 1; if (phoneNudge.tries < 40) setTimeout(phoneNudge, 5000); return; }
+    if (!LS.getItem('mt.firstSeen')) LS.setItem('mt.firstSeen', Date.now());
+    if (await installCard(false)) return;
+    if (SaveFile.handle || !(ON_PHONE || !SaveFile.supported()) || snoozed('mt.backupSnooze')) return;
+    const last = +LS.getItem('mt.lastBackup'), first = +LS.getItem('mt.firstSeen');
+    const due = last ? Date.now() - last > 30 * DAY : Date.now() - first > 3 * DAY;
+    if (!due) return;
+    const r = await phoneCard(`<b>Time for a backup?</b> On a ${DEVICE}, your timeline and everything you've changed live only in this browser. ${lastBackupText()}`, [['later', 'Later'], ['go', 'Back up now', 'primary']]);
+    if (r === 'go') backupNow(); else snooze('mt.backupSnooze', 7);
+  }
   // ---------- touch: no zooming the whole page; pinch works on the map, the timeline strip, photo grids and the photo viewer ----------
   let lastPhotoMove = null;
   const pselPicked = (g) => { const list = galleries[g.dataset.gal] || []; return g.allSel ? list : [...g.querySelectorAll('.pcell.sel')].map((c) => galleries[c.dataset.gal][+c.dataset.i]).filter(Boolean); };
@@ -2469,6 +2920,7 @@
     Sv = MTSaved({ S, DB, esc, settings, saveSettings, go, km, fold, G, backBar, side, clearMap, fit, map: () => map, setBase: () => setBase(), redrawMap: () => { setBase(); Sv.draw(); } });
     wireStrip();
     wireTouch();
+    wirePhone();
     wirePhotoMenu();
     wireSizer();
     applyThumb();

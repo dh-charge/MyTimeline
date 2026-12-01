@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>MyTimeline</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.googleapis.com https://*.googleusercontent.com; media-src 'self' blob: data:; font-src data:; connect-src 'self' https://places.googleapis.com https://tile.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="strict-origin">
@@ -14,15 +14,16 @@
 <meta name="apple-mobile-web-app-title" content="MyTimeline">
 <meta name="mt-demo" content="assets/demo.cf7fece43c.mtl">
 <link rel="stylesheet" href="assets/leaflet.a783710282.css">
-<link rel="stylesheet" href="assets/app.5f8e1cd494.css">
+<link rel="stylesheet" href="assets/app.531e495b1e.css">
 </head>
 <body>
 <noscript><div class="bootfail" style="position:fixed;inset:0;z-index:99999;background:#f1f4f9;color:#111827;font:15px/1.5 system-ui,sans-serif;padding:40px 20px;overflow:auto"><div style="max-width:640px;margin:0 auto;background:#fff;border:1px solid #d1d5db;border-radius:12px;padding:20px 24px"><h2 style="margin-top:0">MyTimeline needs JavaScript</h2><p>This page is being shown somewhere that doesn't run its scripts, such as an email or chat preview, a cloud-drive preview, or a browser with JavaScript switched off.</p><p><b>Download the file</b>, then open it in <b>Chrome</b> or <b>Edge</b> on a computer (right-click it → Open with → Chrome or Edge).</p></div></div></noscript>
 <script src="assets/boot-guard.a81dcfd0b7.js"></script>
 <div id="app">
   <header>
-    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.57<span class="vdate"> · 30 Nov 16:55</span></span></h1>
+    <h1><span class="logo">◉</span> <span id="apptitle">MyTimeline</span> <span class="ver" title="MyTimeline version: a new number with every update">v1.58<span class="vdate"> · 1 Dec 00:07</span></span></h1>
     <div class="search"><input id="q" type="text" placeholder="Search a place, town, country or date…  ( / )" autocomplete="off"></div>
+    <button id="qcancel" class="qcancel" title="Close search">Cancel</button>
     <button data-go="" title="Overview">🏠<span class="lbl"> Overview</span></button>
     <button id="btnToday">Latest day</button>
     <button data-go="stats" title="Stats">📊<span class="lbl"> Stats</span></button>
@@ -47,6 +48,13 @@
     <div id="side"></div>
     <div id="map"></div>
   </main>
+  <nav id="tabbar" aria-label="Main">
+    <button data-tab="home"><span class="ti">🏠</span><span class="tl">Overview</span></button>
+    <button data-tab="stats"><span class="ti">📊</span><span class="tl">Stats</span></button>
+    <button data-tab="search"><span class="ti">🔍</span><span class="tl">Search</span></button>
+    <button data-tab="add"><span class="ti">✎</span><span class="tl">Add</span></button>
+    <button data-tab="more"><span class="ti">⋯</span><span class="tl">More</span><span class="badge" hidden></span></button>
+  </nav>
 </div>
 <script src="assets/leaflet.db49d009c8.js"></script>
 <script src="assets/geo.f604e5a2df.js"></script>
@@ -57,7 +65,7 @@
 <script src="assets/saved.d10d3eb5fc.js"></script>
 <script src="assets/datequery.0d5b36481c.js"></script>
 <script src="config.js"></script>
-<script src="assets/app.e6b2a17ac9.js"></script>
+<script src="assets/app.80848cefd3.js"></script>
 <script src="assets/sw-register.766e81544f.js"></script>
 </body>
 </html>

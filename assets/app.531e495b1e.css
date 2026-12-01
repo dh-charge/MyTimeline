@@ -620,3 +620,114 @@ body.dark .lythumb { background: #1c2638; }
 
 /* while a day is being photographed: hide the bits that shouldn't be in the picture */
 body.grabbing #toast, body.grabbing .leaflet-control-zoom, body.grabbing #mapclear, body.grabbing [data-act=grab], body.grabbing .leaflet-tooltip { visibility: hidden; }
+
+/* ======================= phones (v1.58) =======================
+   body.phone is set by the app for narrow screens and for phones held sideways (see 17-phone.js).
+   Upright (body.sheet): no top bar, a slim timeline, the map fills the screen and the panel is a sheet you drag up
+   and down over it, with a tab bar along the bottom. Sideways (body.land): the panel and the map side by side. */
+#tabbar, .qcancel, #sheetgrip, .mtlayers, .stripchev { display: none; }
+body.phone #app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); background: var(--panel); }
+body.phone #app > :not(main) { flex: none; }
+body.phone header { display: none; flex-wrap: nowrap; gap: 8px; padding: 8px 10px; }
+body.phone.searching header { display: flex; }
+body.phone header > :not(.search):not(.qcancel):not(#photobusy) { display: none !important; }
+body.phone header .search { order: 0; flex: 1; flex-basis: auto; max-width: none; }
+body.phone header .search input { font-size: 16px; padding: 9px 14px; } /* 16px stops iPhone zooming in on the box */
+body.phone .qcancel { display: block; background: none !important; border: 0 !important; box-shadow: none; color: #fff; font-size: 15px; padding: 8px 4px; min-height: 40px; }
+body.phone #photobusy { position: fixed; top: calc(env(safe-area-inset-top) + 6px); right: 8px; z-index: 1500; }
+body.phone #demobar { padding: 5px 10px; }
+body.phone #demobar button { min-height: 32px; }
+/* the timeline strip: one slim row (years and homes) until you tap the labels on the left */
+body.phone #strip { height: 42px; transition: height .2s; }
+body.phone #strip.open { height: 152px; }
+body.phone #strip:not(.open) .tools { display: none; }
+body.phone #strip .lanes-label { cursor: pointer; }
+body.phone #strip .lanes-label .lanelink { text-decoration: none; }
+body.phone #strip .lanes-label .stripchev { display: block !important; position: absolute; left: 0; right: 0; bottom: 0; height: 18px; line-height: 18px; text-align: center; font-size: 15px; color: var(--accent); }
+body.phone #strip:not(.open) .lanes-label div:not(:first-child):not(.stripchev) { visibility: hidden; }
+body.phone #strip:not(.open) .lanes-label .stripchev { bottom: auto; top: 0; }
+body.phone #strip .lanes-label div:nth-child(5) { display: none; }
+body.phone #strip .tools { left: 4px; bottom: 26px; flex-direction: column; gap: 4px; }
+body.phone #strip .tools button { width: 44px; min-height: 30px; font-size: 15px; padding: 0; }
+body.phone main, body.phone main.wide { flex: 1 1 auto; min-height: 0; position: relative; display: block; }
+body.phone #map { position: absolute !important; inset: 0; border: 0; }
+/* the tab bar */
+body.phone #tabbar { display: flex; background: var(--panel); border-top: 1px solid var(--line); padding: 0 0 env(safe-area-inset-bottom); position: relative; z-index: 1003; }
+#tabbar button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-height: 54px; padding: 4px 0 3px; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--muted); font-size: 11px; position: relative; -webkit-tap-highlight-color: transparent; }
+#tabbar button .ti { font-size: 20px; line-height: 24px; filter: grayscale(1); opacity: .75; }
+#tabbar button.on { color: var(--accent); font-weight: 600; }
+#tabbar button.on .ti { filter: none; opacity: 1; }
+#tabbar button[hidden] { display: none; }
+#tabbar .badge { position: absolute; top: 5px; left: calc(50% + 8px); min-width: 17px; padding: 0 4px; border-radius: 9px; background: #f0a30a; color: #1d2330; font-size: 10.5px; font-weight: 700; line-height: 17px; }
+#tabbar .badge[hidden] { display: none; }
+/* upright: the panel is a sheet over the map */
+body.sheet #side { position: absolute; left: 0; right: 0; bottom: 0; height: var(--sheet-h, 50%); z-index: 1001; border-radius: 0; box-shadow: none; overscroll-behavior: contain; }
+body.sheet.sheetmove #side, body.sheet.sheetmove #sheetgrip { transition: none !important; }
+body.sheet #side, body.sheet #sheetgrip { transition: height .22s ease, bottom .22s ease; }
+body.sheet #sheetgrip { display: block; position: absolute; left: 0; right: 0; bottom: var(--sheet-h, 50%); height: 26px; z-index: 1002; background: var(--panel); border-radius: 16px 16px 0 0; box-shadow: 0 -4px 14px rgba(15,23,42,.16); touch-action: none; cursor: grab; }
+body.sheet #sheetgrip::before { content: ''; position: absolute; left: 50%; top: 9px; width: 40px; height: 5px; margin-left: -20px; border-radius: 3px; background: color-mix(in srgb, var(--muted) 55%, transparent); }
+body.sheet main.full #side { height: 100%; }
+body.sheet main.full #sheetgrip { display: none; }
+body.sheet .leaflet-bottom { bottom: var(--sheet-cover, 0px); transition: bottom .22s ease; }
+body.sheet.sheetmove .leaflet-bottom { transition: none; }
+body.sheet #toast { bottom: calc(70px + env(safe-area-inset-bottom)); }
+body.phone #mapsize { display: block; }
+body.phone .view { padding: 8px 14px 40px; }
+/* sideways: the panel on the left, the map on the right */
+body.land main, body.land main.wide { display: grid; grid-template-columns: minmax(300px, 44%) 1fr !important; grid-template-rows: minmax(0, 1fr) !important; }
+body.land #map { position: relative !important; inset: auto; order: 0; }
+body.land #side { border-right: 1px solid var(--line); }
+body.land main.full { grid-template-columns: 1fr 0 !important; }
+body.land #mapsize { display: none; }
+body.land #tabbar button { flex-direction: row; gap: 6px; min-height: 42px; font-size: 12.5px; }
+body.land #tabbar button .ti { font-size: 17px; }
+body.land #tabbar .badge { position: static; }
+body.land #strip.open { height: 128px; }
+/* bigger things to tap */
+body.phone .leaflet-touch .leaflet-bar a { width: 40px; height: 40px; line-height: 40px; font-size: 22px; }
+body.phone .mapclear { min-height: 40px; padding: 6px 12px; font-size: 14px; }
+body.phone #mapsize { min-height: 38px; padding: 6px 12px; font-size: 13px; }
+body.phone .crumbs { gap: 4px; margin: 0 0 6px -6px; }
+body.phone .crumbs a, body.phone .crumbs button { display: inline-flex; align-items: center; min-height: 40px; padding: 0 8px; }
+body.phone .daynav button:not(.link) { min-width: 44px; min-height: 42px; }
+body.phone .daynav .link { min-height: 40px; padding: 0 6px; }
+body.phone #daypick, body.phone .daynav input, body.phone .dbox { min-height: 42px; font-size: 16px; }
+body.phone .cal { gap: 3px; font-size: 13px; }
+body.phone .cal div { padding: 8px 0; }
+body.phone .view button:not(.link):not(.chip), body.phone .dialog button:not(.link):not(.chip) { min-height: 40px; }
+body.phone .chip { padding: 7px 12px; font-size: 13px; }
+body.phone .dialog input[type=text], body.phone .dialog input[type=password], body.phone .dialog input[type=date], body.phone .dialog select, body.phone .dialog textarea { font-size: 16px; min-height: 42px; }
+body.phone .edit, body.phone button.link.small { padding: 6px 4px; }
+body.phone .seg button { min-height: 40px; }
+/* map types: one Layers button that opens the list */
+body.phone .maptype { flex-direction: column; max-width: none; align-items: stretch; }
+body.phone .mtlayers { display: block; }
+body.phone .maptype:not(.open) > button:not(.mtlayers) { display: none; }
+body.phone .maptype.open > .mtlayers { border-bottom: 1px solid var(--line); }
+body.phone .maptype button { min-height: 38px; padding: 6px 14px !important; font-size: 14px !important; text-align: left; border-left: 0 !important; }
+body.phone .maptype button + button { border-top: 1px solid var(--line); }
+/* the More menu */
+#moremenu { position: fixed; z-index: 3500; right: 8px; bottom: calc(62px + env(safe-area-inset-bottom)); min-width: 240px; max-height: calc(100dvh - 90px); overflow-y: auto; background: var(--panel, #fff); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.28); padding: 6px; display: flex; flex-direction: column; }
+#moremenu > button { text-align: left; border: 0; box-shadow: none; background: none; min-height: 46px; padding: 8px 12px; border-radius: 9px; font-size: 15px; color: var(--ink); display: flex; gap: 10px; align-items: center; }
+#moremenu > button:active { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+#moremenu > button .mi { width: 24px; text-align: center; }
+#moremenu > button .badge { margin-left: auto; min-width: 18px; padding: 0 5px; border-radius: 9px; background: #f0a30a; color: #1d2330; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+#moremenu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
+#moremenu .mhint { font-size: 12px; color: var(--muted); padding: 2px 12px 6px; }
+/* swipe between days */
+body.phone #side.swiping { transition: none; }
+#side .swipehint { position: sticky; top: 40%; height: 0; z-index: 5; pointer-events: none; }
+/* add to home screen / back up cards */
+.phonecard { position: fixed; left: 10px; right: 10px; bottom: calc(66px + env(safe-area-inset-bottom)); z-index: 2500; background: #1b2333; color: #fff; border-radius: 14px; padding: 12px 14px; box-shadow: 0 8px 26px rgba(0,0,0,.35); font-size: 14px; line-height: 1.45; }
+.phonecard b { color: #fff; }
+.phonecard .pcbtns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; flex-wrap: wrap; }
+.phonecard .pcbtns button { min-height: 40px; background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.18); color: #fff; }
+.phonecard .pcbtns button.primary { background: var(--accent); border-color: var(--accent); }
+.phonecard .share-ico { display: inline-block; border: 1.5px solid #fff; border-radius: 4px; padding: 0 4px; font-size: 12px; line-height: 16px; }
+body:not(.phone) .phonecard { left: auto; right: 16px; bottom: 16px; max-width: 420px; }
+/* phones held sideways can be wider than 820px: keep the phone versions of these too */
+body.phone #legend, body.phone #sizer, body.phone .sizetab { display: none !important; }
+body.phone #demobar { flex-wrap: nowrap; gap: 8px; font-size: 12px; }
+body.phone #demobar .dlong, body.phone #demobar .lbl { display: none; }
+body.phone #demobar .dshort { display: inline; flex: 1; min-width: 0; }
+body.phone #demobar button .dshort { flex: none; }
